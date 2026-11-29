@@ -84,7 +84,24 @@ function pwaServiceWorker(): Plugin {
     '/chat': ['src/features/chat/Chat.tsx', 'src/features/modals/BreathingModal.tsx', 'src/features/modals/GroundingModal.tsx'],
     '/dashboard': ['src/features/dashboard/Dashboard.tsx'],
   }
-  const STATIC_FILES = ['index.html', 'offline.html', 'offline.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png']
+  const STATIC_FILES = [
+    'index.html',
+    'offline.html',
+    'offline.js',
+    'manifest.webmanifest',
+    'favicon.ico',
+    'icons/icon-192.png',
+    'icons/icon-512.png',
+    'icons/icon-maskable-512.png',
+    'fonts/dm-sans-latin-400.woff2',
+    'fonts/dm-sans-latin-500.woff2',
+    'fonts/dm-sans-latin-600.woff2',
+    'fonts/dm-sans-latin-700.woff2',
+    'fonts/manrope-latin-500.woff2',
+    'fonts/manrope-latin-600.woff2',
+    'fonts/manrope-latin-700.woff2',
+    'fonts/manrope-latin-800.woff2',
+  ]
   let outDir = ''
   let root = ''
   let basePath = '/'
