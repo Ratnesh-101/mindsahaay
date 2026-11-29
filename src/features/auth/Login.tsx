@@ -85,7 +85,7 @@ export default function Login({
             className="sos-trigger-btn"
             onClick={openSos}
             title="24/7 National Emergency Helplines"
-            aria-label="24/7 Emergency Crisis Helplines"
+            aria-label="SOS Helpline - 24/7 Emergency Crisis Helplines"
           >
             <Icon name="phone" size={15} /> SOS Helpline
           </button>
@@ -94,7 +94,7 @@ export default function Login({
             href="tel:14416"
             className="sos-trigger-btn"
             title="24/7 National Emergency Helplines"
-            aria-label="24/7 Emergency Crisis Helplines - Dial 14416"
+            aria-label="SOS 14416: 24/7 Emergency Crisis Helplines - Dial 14416"
           >
             <Icon name="phone" size={15} /> SOS 14416
           </a>
@@ -140,7 +140,7 @@ export default function Login({
             className="social-btn"
             onClick={handleGoogleSignIn}
             disabled={isSubmitting || authLoading}
-            aria-label="Sign in with Campus Google Single Sign-On"
+            aria-label="Continue with Campus Google SSO"
           >
             <span className="google-g" aria-hidden="true">G</span> Continue with Campus Google SSO
           </button>

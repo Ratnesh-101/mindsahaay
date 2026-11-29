@@ -474,7 +474,7 @@ export default function Dashboard({
           type="button"
           className="stat-card check-card interactive"
           onClick={() => effectiveGo("assessment")}
-          aria-label="Start weekly mental health check-in"
+          aria-label="Weekly check-in: Start weekly mental health check-in"
           style={{ textAlign: "left", cursor: "pointer", border: "1px solid var(--line)" }}
         >
           <span className="soft-icon blue"><Icon name="test" /></span>

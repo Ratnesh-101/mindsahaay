@@ -99,7 +99,7 @@ export default function Header({
           className="quick-pill language-toggle-btn"
           onClick={toggleLanguage}
           title={currentLang.startsWith("hi") ? "Switch interface to English" : "हिंदी में बदलें (Switch to Hindi)"}
-          aria-label={`Language toggle: currently ${currentLang.startsWith("hi") ? "Hindi" : "English"}. Press to switch.`}
+          aria-label={`${currentLang.startsWith("hi") ? "अ / EN" : "EN / अ"} - Language toggle: currently ${currentLang.startsWith("hi") ? "Hindi" : "English"}. Press to switch.`}
           data-testid="header-language-toggle"
           style={{ fontWeight: 600, fontSize: 13 }}
         >
@@ -123,7 +123,7 @@ export default function Header({
           className="sos-trigger-btn"
           onClick={openSos}
           title="24/7 National Emergency Helplines"
-          aria-label="24/7 Emergency Crisis Helplines"
+          aria-label="SOS Helpline - 24/7 Emergency Crisis Helplines"
         >
           <Icon name="phone" size={15} /> SOS Helpline
         </button>

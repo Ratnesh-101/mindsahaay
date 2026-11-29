@@ -124,7 +124,7 @@ export default function Onboarding() {
           href="tel:14416"
           className="sos-trigger-btn"
           title="24/7 National Emergency Helplines"
-          aria-label="24/7 Emergency Crisis Helplines - Call 14416"
+          aria-label="SOS 14416: 24/7 Emergency Crisis Helplines - Call 14416"
         >
           <Icon name="phone" size={15} /> SOS 14416
         </a>
