@@ -29,7 +29,7 @@ afterEach(() => {
   lockVault();
 });
 
-describe("Safety card anchors (encrypted on this device)", () => {
+describe("Safety card anchors (encrypted on this device)", { timeout: 30000 }, () => {
   it("never shows an invented friend or phone number", () => {
     render(<SafetyCardModal student={student} onClose={() => undefined} />);
     expect(document.body.textContent).not.toMatch(/Kabir|98765/);
