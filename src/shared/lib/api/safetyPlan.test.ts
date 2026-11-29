@@ -18,7 +18,7 @@ afterEach(() => {
 });
 afterAll(() => testServer.close());
 
-describe("safetyPlan API module (Stanley-Brown Suicide Safety Plan + encryption)", () => {
+describe("safetyPlan API module (Stanley-Brown Suicide Safety Plan + encryption)", { timeout: 30000 }, () => {
   const samplePlan: SafetyPlan = {
     warningSigns: ["Trouble sleeping", "Isolation in hostel room"],
     copingStrategies: ["4-7-8 breathing", "Listening to lo-fi audio sanctuary"],

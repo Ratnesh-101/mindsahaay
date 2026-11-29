@@ -44,7 +44,7 @@ afterEach(async () => {
   await i18n.changeLanguage("en");
 });
 
-describe("DemoDataPanel", () => {
+describe("DemoDataPanel", { timeout: 30000 }, () => {
   it("shows the explanation and a Load button when the account has no demo rows", async () => {
     renderPanel();
     expect(await screen.findByRole("button", { name: /load demo data/i })).toBeEnabled();

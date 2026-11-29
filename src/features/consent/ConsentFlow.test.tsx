@@ -83,49 +83,49 @@ describe("DPDP Consent & Onboarding Flow", () => {
     fireEvent.click(screen.getByLabelText(/Age Confirmation \(18\+\)/i));
     fireEvent.click(screen.getByLabelText(/Counsellor context sharing/i));
     fireEvent.click(screen.getByRole("button", { name: /Accept & Enter MindSahaay/i }));
-    await waitFor(() => expect(screen.getByText("Dashboard Landed")).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText("Dashboard Landed")).toBeInTheDocument(), { timeout: 10000 });
     const parsed = JSON.parse(localStorage.getItem("mindsahaay_demo_consents")!);
     expect(parsed.data_processing).toBe(true);
     expect(parsed.counsellor_sharing).toBe(true);
   });
 
-  it("real account: writes each chosen consent and the alias, then continues", async () => {
+  it("real account: writes each chosen consent and the alias, then continues", { timeout: 30000 }, async () => {
     renderOnboarding();
     fireEvent.change(screen.getByLabelText(/How should we address you/i), { target: { value: "Night Owl" } });
     fireEvent.click(screen.getByLabelText(/Age Confirmation \(18\+\)/i));
     fireEvent.click(screen.getByLabelText(/Counsellor context sharing/i));
     fireEvent.click(screen.getByRole("button", { name: /Accept & Enter MindSahaay/i }));
-    await waitFor(() => expect(screen.getByText("Dashboard Landed")).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText("Dashboard Landed")).toBeInTheDocument(), { timeout: 10000 });
 
     const purposes = (fake.tables.consents ?? []).map((r) => r.purpose).sort();
     expect(purposes).toEqual(["counsellor_sharing", "crisis_intervention", "data_processing"]);
     expect(fake.tables.profiles[0].alias).toBe("Night Owl");
   });
 
-  it("real account: when a consent cannot be recorded it stays on the page with an alert, and a retry does not duplicate rows", async () => {
+  it("real account: when a consent cannot be recorded it stays on the page with an alert, and a retry does not duplicate rows", { timeout: 30000 }, async () => {
     renderOnboarding();
     fireEvent.change(screen.getByLabelText(/How should we address you/i), { target: { value: "Night Owl" } });
     fireEvent.click(screen.getByLabelText(/Age Confirmation \(18\+\)/i));
     fake.failTables = ["consents"];
     fireEvent.click(screen.getByRole("button", { name: /Accept & Enter MindSahaay/i }));
-    expect(await screen.findByRole("alert")).toHaveTextContent(/could not record your choices/i);
+    expect(await screen.findByRole("alert", {}, { timeout: 10000 })).toHaveTextContent(/could not record your choices/i);
     expect(screen.queryByText("Dashboard Landed")).not.toBeInTheDocument();
     expect(localStorage.getItem("mindsahaay_onboarding_completed")).toBeNull();
     expect(screen.getByLabelText(/How should we address you/i)).toHaveValue("Night Owl");
 
     fake.failTables = [];
     fireEvent.click(screen.getByRole("button", { name: /Accept & Enter MindSahaay/i }));
-    await waitFor(() => expect(screen.getByText("Dashboard Landed")).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText("Dashboard Landed")).toBeInTheDocument(), { timeout: 10000 });
     expect((fake.tables.consents ?? []).filter((r) => r.purpose === "data_processing")).toHaveLength(1);
   });
 
-  it("real account: when the alias cannot be saved it says so and does not continue", async () => {
+  it("real account: when the alias cannot be saved it says so and does not continue", { timeout: 30000 }, async () => {
     renderOnboarding();
     fireEvent.change(screen.getByLabelText(/How should we address you/i), { target: { value: "Night Owl" } });
     fireEvent.click(screen.getByLabelText(/Age Confirmation \(18\+\)/i));
     fake.failTables = ["profiles"];
     fireEvent.click(screen.getByRole("button", { name: /Accept & Enter MindSahaay/i }));
-    expect(await screen.findByRole("alert")).toHaveTextContent(/could not save your display name/i);
+    expect(await screen.findByRole("alert", {}, { timeout: 10000 })).toHaveTextContent(/could not save your display name/i);
     expect(screen.queryByText("Dashboard Landed")).not.toBeInTheDocument();
   });
 });

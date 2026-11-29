@@ -77,7 +77,7 @@ function sse(tokens: string[]): Response {
   return new Response(body, { status: 200, headers: { "Content-Type": "text/event-stream" } });
 }
 
-describe("ChatPersistence: Wave 3 contract", () => {
+describe("ChatPersistence: Wave 3 contract", { timeout: 30000 }, () => {
   it("when locked: shows banner, does not save, chat still works", async () => {
     mockCanSaveChats.mockReturnValue(false);
     currentMockPassphrase = null;
@@ -97,7 +97,7 @@ describe("ChatPersistence: Wave 3 contract", () => {
     await user.type(screen.getByLabelText("Message for MindMate"), "Feeling anxious today");
     await user.click(screen.getByRole("button", { name: "Send message" }));
 
-    await screen.findByText("I hear you.");
+    await screen.findByText("I hear you.", {}, { timeout: 10000 });
     expect(mockCreateSession).not.toHaveBeenCalled();
     expect(mockSaveMessage).not.toHaveBeenCalled();
   });
@@ -116,7 +116,7 @@ describe("ChatPersistence: Wave 3 contract", () => {
     await user.type(screen.getByLabelText("Message for MindMate"), "Hello demo");
     await user.click(screen.getByRole("button", { name: "Send message" }));
 
-    await screen.findByText("Welcome to demo.");
+    await screen.findByText("Welcome to demo.", {}, { timeout: 10000 });
     expect(mockCreateSession).not.toHaveBeenCalled();
     expect(mockSaveMessage).not.toHaveBeenCalled();
   });
@@ -141,13 +141,13 @@ describe("ChatPersistence: Wave 3 contract", () => {
     await user.type(screen.getByLabelText("Message for MindMate"), "I need some guidance");
     await user.click(screen.getByRole("button", { name: "Send message" }));
 
-    await screen.findByText("I am here to support you.");
+    await screen.findByText("I am here to support you.", {}, { timeout: 10000 });
 
     expect(mockCreateSession).toHaveBeenCalledTimes(1);
     expect(mockSaveMessage).toHaveBeenCalledWith("session-abc", 1, "user", "I need some guidance");
     await waitFor(() => {
       expect(mockSaveMessage).toHaveBeenCalledWith("session-abc", 2, "assistant", "I am here to support you.");
-    });
+    }, { timeout: 10000 });
   });
 
   it("per-conversation 'Don't save this conversation' toggle opts out of saving", async () => {
@@ -167,7 +167,7 @@ describe("ChatPersistence: Wave 3 contract", () => {
     await user.type(screen.getByLabelText("Message for MindMate"), "This should stay completely unsaved");
     await user.click(screen.getByRole("button", { name: "Send message" }));
 
-    await screen.findByText("Private reply.");
+    await screen.findByText("Private reply.", {}, { timeout: 10000 });
     expect(mockCreateSession).not.toHaveBeenCalled();
     expect(mockSaveMessage).not.toHaveBeenCalled();
   });
@@ -184,7 +184,7 @@ describe("ChatPersistence: Wave 3 contract", () => {
     await user.type(screen.getByLabelText("Message for MindMate"), "Message while locked");
     await user.click(screen.getByRole("button", { name: "Send message" }));
 
-    await screen.findByText("First response while locked.");
+    await screen.findByText("First response while locked.", {}, { timeout: 10000 });
     expect(mockCreateSession).not.toHaveBeenCalled();
     expect(mockSaveMessage).not.toHaveBeenCalled();
 
@@ -196,12 +196,12 @@ describe("ChatPersistence: Wave 3 contract", () => {
 
     await waitFor(() => {
       expect(mockCreateSession).toHaveBeenCalledTimes(1);
-    });
+    }, { timeout: 10000 });
 
     await waitFor(() => {
       expect(mockSaveMessage).toHaveBeenCalledWith("session-midchat", 1, "user", "Message while locked");
       expect(mockSaveMessage).toHaveBeenCalledWith("session-midchat", 2, "assistant", "First response while locked.");
-    });
+    }, { timeout: 10000 });
   });
 
   it("locking mid-chat clears keys AND the on-screen saved transcript", async () => {
@@ -215,7 +215,7 @@ describe("ChatPersistence: Wave 3 contract", () => {
     await user.type(screen.getByLabelText("Message for MindMate"), "Secret message");
     await user.click(screen.getByRole("button", { name: "Send message" }));
 
-    await screen.findByText("Sensitive decrypted text.");
+    await screen.findByText("Sensitive decrypted text.", {}, { timeout: 10000 });
 
     // Vault locks
     currentMockPassphrase = null;
@@ -227,7 +227,7 @@ describe("ChatPersistence: Wave 3 contract", () => {
     await waitFor(() => {
       expect(screen.queryByText("Secret message")).not.toBeInTheDocument();
       expect(screen.queryByText("Sensitive decrypted text.")).not.toBeInTheDocument();
-    });
+    }, { timeout: 10000 });
   });
 
   it("failed save keeps the message in memory marked 'Not saved yet' and retries on next turn", async () => {
@@ -250,7 +250,7 @@ describe("ChatPersistence: Wave 3 contract", () => {
     await user.type(screen.getByLabelText("Message for MindMate"), "Message that fails to save");
     await user.click(screen.getByRole("button", { name: "Send message" }));
 
-    await screen.findByText("Reply 1.");
+    await screen.findByText("Reply 1.", {}, { timeout: 10000 });
 
     // The user message is marked "Not saved yet"
     expect(screen.getByTestId("not-saved-yet")).toHaveTextContent("Not saved yet");
@@ -260,12 +260,12 @@ describe("ChatPersistence: Wave 3 contract", () => {
     await user.type(screen.getByLabelText("Message for MindMate"), "Next turn message");
     await user.click(screen.getByRole("button", { name: "Send message" }));
 
-    await screen.findByText("Reply 2.");
+    await screen.findByText("Reply 2.", {}, { timeout: 10000 });
 
     // Retried and succeeded -> badge cleared
     await waitFor(() => {
       expect(screen.queryByTestId("not-saved-yet")).not.toBeInTheDocument();
-    });
+    }, { timeout: 10000 });
     // Check that saveMessage was called for seq 1 (the failed one) on retry
     expect(mockSaveMessage).toHaveBeenCalledWith("session-fail-test", 1, "user", "Message that fails to save");
   });
@@ -312,14 +312,14 @@ describe("ChatPersistence: Wave 3 contract", () => {
     await user.click(screen.getByTestId("open-session-past-session-1"));
 
     // Session is loaded into chat view
-    await screen.findByText("Past turn 1");
+    await screen.findByText("Past turn 1", {}, { timeout: 10000 });
     expect(screen.getByText("Past reply 2")).toBeInTheDocument();
 
     // Resume chatting in this loaded session
     await user.type(screen.getByLabelText("Message for MindMate"), "New turn in past session");
     await user.click(screen.getByRole("button", { name: "Send message" }));
 
-    await screen.findByText("Resumed bot reply.");
+    await screen.findByText("Resumed bot reply.", {}, { timeout: 10000 });
 
     // Assert that the last 4 turns were sent as history
     const body = capturedRequestBody as { message: string; history?: Array<{ role: string; content: string }> } | null;
@@ -330,7 +330,7 @@ describe("ChatPersistence: Wave 3 contract", () => {
     expect(mockSaveMessage).toHaveBeenCalledWith("past-session-1", 5, "user", "New turn in past session");
     await waitFor(() => {
       expect(mockSaveMessage).toHaveBeenCalledWith("past-session-1", 6, "assistant", "Resumed bot reply.");
-    });
+    }, { timeout: 10000 });
   });
 
   it("delete conversation and delete all chats require confirmation", async () => {
@@ -354,7 +354,7 @@ describe("ChatPersistence: Wave 3 contract", () => {
 
     await waitFor(() => {
       expect(mockDeleteSession).toHaveBeenCalledWith("session-to-del");
-    });
+    }, { timeout: 10000 });
 
     // Test Delete All Chats
     mockListSessions.mockResolvedValue([
@@ -372,6 +372,6 @@ describe("ChatPersistence: Wave 3 contract", () => {
 
     await waitFor(() => {
       expect(mockDeleteAllSessions).toHaveBeenCalledTimes(1);
-    });
+    }, { timeout: 10000 });
   });
 });

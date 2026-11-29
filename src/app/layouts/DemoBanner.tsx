@@ -61,9 +61,12 @@ export default function DemoBanner() {
         zIndex: 100,
         position: "sticky",
         top: 0,
+        minHeight: "48px",
+        contain: "layout",
+        boxSizing: "border-box",
       }}
     >
-      <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+      <div style={{ display: "flex", alignItems: "center", gap: "8px", minHeight: "24px" }}>
         <span aria-hidden="true" style={{ fontSize: "16px" }}>⚠️</span>
         <strong>DEMO MODE ACTIVE</strong>
         <span>· Running offline with mock data (backend disconnected)</span>

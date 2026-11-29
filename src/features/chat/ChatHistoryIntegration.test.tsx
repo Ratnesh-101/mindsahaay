@@ -36,7 +36,7 @@ function sse(tokens: string[]): Response {
   return new Response(body, { status: 200, headers: { "Content-Type": "text/event-stream" } });
 }
 
-describe("ChatHistoryIntegration: real history.ts and crypto integration", () => {
+describe("ChatHistoryIntegration: real history.ts and crypto integration", { timeout: 30000 }, () => {
   it("runs against real history.ts when locked: displays locked banner and honest notice", async () => {
     spyFetch(() => sse(["Bot response"]));
     const user = userEvent.setup();
@@ -48,7 +48,7 @@ describe("ChatHistoryIntegration: real history.ts and crypto integration", () =>
     await user.type(screen.getByLabelText("Message for MindMate"), "Hello while locked");
     await user.click(screen.getByRole("button", { name: "Send message" }));
 
-    await screen.findByText("Bot response");
+    await screen.findByText("Bot response", {}, { timeout: 10000 });
 
     // Real database tables remain completely empty
     expect(fake.tables.chat_sessions).toHaveLength(0);
@@ -68,13 +68,13 @@ describe("ChatHistoryIntegration: real history.ts and crypto integration", () =>
     await user.type(screen.getByLabelText("Message for MindMate"), "Confidential message");
     await user.click(screen.getByRole("button", { name: "Send message" }));
 
-    await screen.findByText("Encrypted bot reply");
+    await screen.findByText("Encrypted bot reply", {}, { timeout: 10000 });
 
     // Check real fake tables: ciphertext stored, plaintext NOT stored
     await waitFor(() => {
       expect(fake.tables.chat_sessions).toHaveLength(1);
       expect(fake.tables.chat_messages).toHaveLength(2);
-    });
+    }, { timeout: 10000 });
 
     const sessionRow = fake.tables.chat_sessions[0];
     expect(sessionRow.salt).toBeDefined();

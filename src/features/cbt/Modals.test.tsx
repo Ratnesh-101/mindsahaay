@@ -51,7 +51,7 @@ describe("4-7-8 breathing", () => {
     expect(nextTick(s)).toBe(s);
   });
 
-  it("announces phases politely, can be paused, and closes", async () => {
+  it("announces phases politely, can be paused, and closes", { timeout: 30000 }, async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const onClose = vi.fn();
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });

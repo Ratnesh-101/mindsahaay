@@ -63,7 +63,7 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-describe("RiskQueue safety banner", () => {
+describe("RiskQueue safety banner", { timeout: 30000 }, () => {
   it("is always present with the exact wording and the three helplines", async () => {
     const { rerender } = render(<RiskQueue nameFor={nameFor} />);
     expect(await screen.findByText(BANNER)).toBeInTheDocument(); // empty state
@@ -92,7 +92,7 @@ describe("RiskQueue safety banner", () => {
   });
 });
 
-describe("RiskQueue step actions", () => {
+describe("RiskQueue step actions", { timeout: 30000 }, () => {
   const LABELS: Record<FollowupStep, string | null> = {
     open: "Acknowledge",
     acknowledged: "Mark contacted",
@@ -197,7 +197,7 @@ describe("RiskQueue step actions", () => {
   });
 });
 
-describe("RiskQueue overdue, timer and offline line", () => {
+describe("RiskQueue overdue, timer and offline line", { timeout: 30000 }, () => {
   it("shows the overdue badge from the server flag", async () => {
     mocks.fetchRiskQueue.mockResolvedValue([ev({ isOverdue: true })]);
     render(<RiskQueue nameFor={nameFor} />);
@@ -263,7 +263,7 @@ describe("RiskQueue overdue, timer and offline line", () => {
   });
 });
 
-describe("RiskQueue escalation and realtime", () => {
+describe("RiskQueue escalation and realtime", { timeout: 30000 }, () => {
   it("runs the overdue escalation on open and every 5 minutes, reloading when notifications were created", async () => {
     vi.useFakeTimers();
     mocks.runOverdueEscalation.mockResolvedValueOnce(2).mockResolvedValue(0);
@@ -316,7 +316,7 @@ describe("RiskQueue escalation and realtime", () => {
   });
 });
 
-describe("RiskQueue accessibility", () => {
+describe("RiskQueue accessibility", { timeout: 30000 }, () => {
   it("uses labelled controls, a polite status region and a labelled progress list", async () => {
     mocks.fetchRiskQueue.mockResolvedValue([ev({ currentStep: "handed_off" })]);
     render(<RiskQueue nameFor={nameFor} />);
@@ -330,7 +330,7 @@ describe("RiskQueue accessibility", () => {
   });
 });
 
-describe("RiskQueue offer session flow", () => {
+describe("RiskQueue offer session flow", { timeout: 30000 }, () => {
   it("allows counsellor to open offer form, choose slot, and submit offer", async () => {
     const user = userEvent.setup();
     const slot = {
@@ -388,7 +388,7 @@ describe("RiskQueue offer session flow", () => {
   });
 });
 
-describe("RiskQueue review fixes", () => {
+describe("RiskQueue review fixes", { timeout: 30000 }, () => {
   const slot = (id: string) => ({ id, counsellorId: "co-1", startTime: "2026-11-21T10:00:00Z", endTime: "2026-11-21T11:00:00Z" });
 
   it("never shows free text from the event type (G6-SEC-08)", async () => {

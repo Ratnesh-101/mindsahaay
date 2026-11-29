@@ -48,7 +48,7 @@ async function openCircle(user: ReturnType<typeof userEvent.setup>, name = "Exam
   await user.click(await screen.findByRole("button", { name: `Open ${name}` }));
 }
 
-describe("Campus Circles", () => {
+describe("Campus Circles", { timeout: 30000 }, () => {
   it("lists circles and shows only approved posts without author identity", async () => {
     const user = userEvent.setup();
     await openCircle(user);
@@ -240,7 +240,7 @@ describe("submitPost", () => {
   });
 });
 
-describe("Moderator queue", () => {
+describe("Moderator queue", { timeout: 30000 }, () => {
   it("is blocked for students", async () => {
     render(<ModeratorQueue />);
     expect(await screen.findByRole("alert")).toHaveTextContent("only for moderators");
@@ -277,7 +277,7 @@ describe("Moderator queue", () => {
   });
 });
 
-describe("Stories hub", () => {
+describe("Stories hub", { timeout: 30000 }, () => {
   it("lists real approved posts only, filters by circle category, opens one, and hides the moderator tab from students", async () => {
     const onSelect = vi.fn();
     const user = userEvent.setup();

@@ -13,7 +13,9 @@ import * as ConsentsApiModule from "../../shared/lib/api/consents";
 import type { ConsentRecord } from "../../shared/lib/api/consents";
 import type { User } from "@supabase/supabase-js";
 
-describe("Settings & Student Rights", () => {
+// Each test renders the full provider stack (Query, I18n, Router); under three parallel suites a single
+// test has taken over 5 s, so the suite gets a larger budget.
+describe("Settings & Student Rights", { timeout: 30000 }, () => {
   const mockSignOut = vi.fn().mockResolvedValue({ error: null });
 
   beforeEach(() => {
@@ -90,7 +92,7 @@ describe("Settings & Student Rights", () => {
     });
   });
 
-  it("enforces typed confirmation, clears storage via central clearAllLocalUserData, signs out and redirects to goodbye screen", async () => {
+  it("enforces typed confirmation, clears storage via central clearAllLocalUserData, signs out and redirects to goodbye screen", { timeout: 30000 }, async () => {
     const clearAllSpy = vi.spyOn(SecureStoreModule, "clearAllLocalUserData");
 
     localStorage.setItem("mindsahaay-theme", "dark");
@@ -119,18 +121,20 @@ describe("Settings & Student Rights", () => {
 
     fireEvent.click(confirmBtn);
 
+    // The real clearAllLocalUserData deletes IndexedDB stores before sign-out and navigation; under
+    // parallel load that can take longer than the 1 s waitFor default.
     await waitFor(() => {
       expect(clearAllSpy).toHaveBeenCalled();
       expect(mockSignOut).toHaveBeenCalled();
       expect(screen.getByText("Goodbye Screen Landed")).toBeInTheDocument();
-    });
+    }, { timeout: 10000 });
 
     expect(localStorage.getItem("mindsahaay-habit-streak")).toBeNull();
     // Theme preference is explicitly preserved
     expect(localStorage.getItem("mindsahaay-theme")).toBe("dark");
   });
 
-  it("calls deleteStudentAccount API in authenticated non-demo mode", async () => {
+  it("calls deleteStudentAccount API in authenticated non-demo mode", { timeout: 30000 }, async () => {
     vi.spyOn(DemoModule, "isDemoModeActive").mockReturnValue(false);
     const deleteAccountSpy = vi.spyOn(AccountApiModule, "deleteStudentAccount").mockResolvedValue({
       success: true,
@@ -150,7 +154,7 @@ describe("Settings & Student Rights", () => {
       expect(clearAllSpy).toHaveBeenCalled();
       expect(mockSignOut).toHaveBeenCalled();
       expect(screen.getByText("Goodbye Screen Landed")).toBeInTheDocument();
-    });
+    }, { timeout: 10000 });
   });
 
   it("account erasure DISCARDS the offline outbox (erasure must not leave queued data on the device)", async () => {

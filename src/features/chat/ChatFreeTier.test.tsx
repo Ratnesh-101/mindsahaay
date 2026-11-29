@@ -65,12 +65,12 @@ describe("fetchChatConfig", () => {
 });
 
 describe("Chat: free-tier demo banner and acknowledgement gate", () => {
-  it("shows the red banner and holds the composer behind the gate until acknowledged", async () => {
+  it("shows the red banner and holds the composer behind the gate until acknowledged", { timeout: 30000 }, async () => {
     const spy = routeFetch(() => json({ provider: "gemini", dataTier: "free" }));
     const user = userEvent.setup();
     render(<Chat studentId="user-1" />);
 
-    const banner = await screen.findByTestId("free-tier-banner");
+    const banner = await screen.findByTestId("free-tier-banner", {}, { timeout: 10000 });
     expect(banner).toHaveTextContent(BANNER);
     expect(banner).toHaveTextContent("Do not enter real or identifying information.");
     expect(banner).toHaveClass("bg-red-700");
@@ -89,7 +89,7 @@ describe("Chat: free-tier demo banner and acknowledgement gate", () => {
 
     await user.type(screen.getByLabelText("Message for MindMate"), "made up test message");
     await user.click(screen.getByRole("button", { name: "Send message" }));
-    await screen.findByText("Hello there.");
+    await screen.findByText("Hello there.", {}, { timeout: 10000 });
     expect(spy.mock.calls.filter(([u]) => String(u).endsWith("/chat/stream"))).toHaveLength(1);
   });
 

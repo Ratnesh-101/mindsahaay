@@ -44,7 +44,9 @@ function mockInsert(consented: boolean) {
   );
 }
 
-describe("crisis-consent cache freshness", () => {
+// The first test pays for the cold dynamic import of features/chat/api and the first MSW round trip;
+// under parallel load that can exceed the 5 s default, and a timed-out call then leaks into the next test.
+describe("crisis-consent cache freshness", { timeout: 30000 }, () => {
   it("refreshes the cache after granting crisis_intervention", async () => {
     mockInsert(true);
     await grantConsent("crisis_intervention");

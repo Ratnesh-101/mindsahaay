@@ -64,7 +64,7 @@ export default function DemoDataPanel({ variant = "card" }: DemoDataPanelProps) 
     });
   };
 
-  const Heading = variant === "card" ? "h3" : "h4";
+  const Heading = "h3";
   const headingId = `demo-data-heading-${variant}`;
 
   const body = previewActive ? (

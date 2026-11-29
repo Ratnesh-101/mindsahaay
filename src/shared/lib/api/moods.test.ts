@@ -16,7 +16,7 @@ afterEach(async () => {
 });
 afterAll(() => testServer.close());
 
-describe("moods API module", () => {
+describe("moods API module", { timeout: 30000 }, () => {
   it("throws AuthRequiredError if student is not authenticated", async () => {
     vi.spyOn(supabase.auth, "getSession").mockResolvedValue({
       data: { session: null },

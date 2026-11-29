@@ -73,7 +73,9 @@ describe("SyncChip", () => {
     expect(screen.getByRole("status")).toHaveTextContent("1 item waiting to sync");
   });
 
-  it("shows 'Synced just now' briefly after a successful flush, then hides", async () => {
+  // shouldAdvanceTime moves the fake clock a fixed 20 ms per real interval tick; when the worker is starved
+  // by parallel suites those ticks are merged, so the fake-clock waits below run slower than wall time.
+  it("shows 'Synced just now' briefly after a successful flush, then hides", { timeout: 30000 }, async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     m.useOutboxStatus.mockReturnValue(status({ pending: 2 }));
     m.flushOutbox.mockResolvedValue({ sent: 2, failed: 0, skipped: 0 });
@@ -85,7 +87,7 @@ describe("SyncChip", () => {
         <SyncChip userId="u1" />
       </I18nProvider>,
     );
-    await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Synced just now"));
+    await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("Synced just now"), { timeout: 10000 });
     await act(async () => {
       vi.advanceTimersByTime(4500);
     });
@@ -183,6 +185,9 @@ describe("Logout guard", () => {
     wrap(<Harness proceed={proceed} />);
     fireEvent.click(screen.getByRole("button", { name: "Log out" }));
     const dialog = await screen.findByRole("alertdialog");
+    // The Escape/Tab listener is attached in the same effect pass that focuses the safe option. Wait for
+    // that focus so keys fired by the tests cannot arrive before the listener exists.
+    await waitFor(() => expect(screen.getByRole("button", { name: "Stay signed in" })).toHaveFocus());
     return { dialog, proceed };
   }
 

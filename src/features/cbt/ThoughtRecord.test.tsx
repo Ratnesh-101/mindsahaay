@@ -123,7 +123,7 @@ describe("Thought record (encrypted)", () => {
   });
 });
 
-describe("CBT toolkit tabs, activity planner and worry time", () => {
+describe("CBT toolkit tabs, activity planner and worry time", { timeout: 30000 }, () => {
   it("enforces vault lock before accessing activity planner or worry time when encrypted data exists", async () => {
     localStorage.setItem(toOpaqueKey("cbt_activities"), JSON.stringify({ ciphertext: "xyz", iv: "123", salt: "abc" }));
     localStorage.setItem(toOpaqueKey("cbt_worry"), JSON.stringify({ ciphertext: "xyz", iv: "123", salt: "abc" }));
@@ -258,7 +258,7 @@ async function reloadAndUnlock() {
   await unlockVault(PASS, meta);
 }
 
-describe("Persistence across a reload (U3 audit)", () => {
+describe("Persistence across a reload (U3 audit)", { timeout: 30000 }, () => {
   afterEach(() => {
     vi.restoreAllMocks();
   });

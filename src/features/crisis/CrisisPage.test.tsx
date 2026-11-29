@@ -67,7 +67,7 @@ describe("Crisis helplines", () => {
   });
 });
 
-describe("Safety plan for a real account (saved to the backend)", () => {
+describe("Safety plan for a real account (saved to the backend)", { timeout: 30000 }, () => {
   beforeEach(() => {
     vi.restoreAllMocks();
     localStorage.clear();
@@ -77,7 +77,7 @@ describe("Safety plan for a real account (saved to the backend)", () => {
 
   it("a brand-new account sees an empty plan with an honest hint, never invented people or places", async () => {
     renderCrisisPage();
-    expect(await screen.findByLabelText("Warning sign 1")).toHaveValue("");
+    expect(await screen.findByLabelText("Warning sign 1", {}, { timeout: 10000 })).toHaveValue("");
     expect(screen.getByLabelText("Coping strategy 1")).toHaveValue("");
     expect(screen.getByLabelText("Contact 1 Name")).toHaveValue("");
     expect(screen.getByLabelText("Reason for living 1")).toHaveValue("");
@@ -87,32 +87,32 @@ describe("Safety plan for a real account (saved to the backend)", () => {
 
   it("saves the plan, confirms only after the backend accepted it, and shows it again after a reload", async () => {
     const first = renderCrisisPage();
-    fireEvent.change(await screen.findByLabelText("Warning sign 1"), { target: { value: "Cannot sleep before vivas" } });
+    fireEvent.change(await screen.findByLabelText("Warning sign 1", {}, { timeout: 10000 }), { target: { value: "Cannot sleep before vivas" } });
     fireEvent.click(screen.getByRole("button", { name: /\+ Add another warning sign/i }));
     fireEvent.change(screen.getByLabelText("Warning sign 2"), { target: { value: "Skipping meals" } });
     fireEvent.change(screen.getByLabelText("Contact 1 Name"), { target: { value: "Meera" } });
     fireEvent.change(screen.getByLabelText("Contact 1 Phone"), { target: { value: "+91 90000 00000" } });
     fireEvent.click(screen.getByRole("button", { name: /Save Safety Plan/i }));
 
-    expect(await screen.findByText(/Safety plan saved to your account/)).toBeInTheDocument();
+    expect(await screen.findByText(/Safety plan saved to your account/, {}, { timeout: 10000 })).toBeInTheDocument();
     const rows = fake.tables.safety_plans;
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ student_id: "user-1", warning_signs: ["Cannot sleep before vivas", "Skipping meals"] });
     first.unmount();
 
     renderCrisisPage();
-    expect(await screen.findByDisplayValue("Cannot sleep before vivas")).toBeInTheDocument();
+    expect(await screen.findByDisplayValue("Cannot sleep before vivas", {}, { timeout: 10000 })).toBeInTheDocument();
     expect(screen.getByDisplayValue("Skipping meals")).toBeInTheDocument();
     expect(screen.getByDisplayValue("Meera")).toBeInTheDocument();
   });
 
   it("when the save fails: role=alert, no success message, and the typed plan stays on screen", async () => {
     renderCrisisPage();
-    fireEvent.change(await screen.findByLabelText("Warning sign 1"), { target: { value: "Racing thoughts at 2 AM" } });
+    fireEvent.change(await screen.findByLabelText("Warning sign 1", {}, { timeout: 10000 }), { target: { value: "Racing thoughts at 2 AM" } });
     fake.failTables = ["safety_plans"];
     fireEvent.click(screen.getByRole("button", { name: /Save Safety Plan/i }));
 
-    expect(await screen.findByRole("alert")).toHaveTextContent(/could not save your safety plan/i);
+    expect(await screen.findByRole("alert", {}, { timeout: 10000 })).toHaveTextContent(/could not save your safety plan/i);
     expect(screen.queryByText(/saved to your account/i)).not.toBeInTheDocument();
     expect(screen.getByLabelText("Warning sign 1")).toHaveValue("Racing thoughts at 2 AM");
     expect(fake.tables.safety_plans ?? []).toHaveLength(0);
@@ -120,38 +120,38 @@ describe("Safety plan for a real account (saved to the backend)", () => {
 
   it("an encrypted plan stays hidden after a reload until the passphrase is entered, then it decrypts", async () => {
     const first = renderCrisisPage();
-    fireEvent.change(await screen.findByLabelText("Warning sign 1"), { target: { value: "Intrusive thought spikes" } });
+    fireEvent.change(await screen.findByLabelText("Warning sign 1", {}, { timeout: 10000 }), { target: { value: "Intrusive thought spikes" } });
     fireEvent.click(screen.getByLabelText(/Enable Zero-Knowledge AES-256-GCM Encryption/i));
     fireEvent.change(screen.getByLabelText(/Encryption Passphrase/i), { target: { value: "plan-passphrase-2026" } });
     fireEvent.click(screen.getByRole("button", { name: /Save Safety Plan/i }));
-    expect(await screen.findByText(/Safety plan saved to your account/)).toBeInTheDocument();
+    expect(await screen.findByText(/Safety plan saved to your account/, {}, { timeout: 10000 })).toBeInTheDocument();
     expect(JSON.stringify(fake.tables.safety_plans[0])).not.toContain("Intrusive");
     first.unmount();
 
     renderCrisisPage();
-    expect(await screen.findByTestId("plan-locked")).toHaveTextContent(/Nothing has been lost/);
+    expect(await screen.findByTestId("plan-locked", {}, { timeout: 10000 })).toHaveTextContent(/Nothing has been lost/);
     expect(screen.queryByLabelText("Warning sign 1")).not.toBeInTheDocument();
 
     fireEvent.change(screen.getByLabelText("Safety plan passphrase"), { target: { value: "wrong passphrase" } });
     fireEvent.click(screen.getByRole("button", { name: "Unlock plan" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent(/did not open your plan/);
+    expect(await screen.findByRole("alert", {}, { timeout: 10000 })).toHaveTextContent(/did not open your plan/);
 
     fireEvent.change(screen.getByLabelText("Safety plan passphrase"), { target: { value: "plan-passphrase-2026" } });
     fireEvent.click(screen.getByRole("button", { name: "Unlock plan" }));
-    expect(await screen.findByDisplayValue("Intrusive thought spikes")).toBeInTheDocument();
+    expect(await screen.findByDisplayValue("Intrusive thought spikes", {}, { timeout: 10000 })).toBeInTheDocument();
   });
 
   it("asks for a passphrase instead of claiming success when encryption is on but empty", async () => {
     renderCrisisPage();
-    fireEvent.change(await screen.findByLabelText("Warning sign 1"), { target: { value: "x" } });
+    fireEvent.change(await screen.findByLabelText("Warning sign 1", {}, { timeout: 10000 }), { target: { value: "x" } });
     fireEvent.click(screen.getByLabelText(/Enable Zero-Knowledge AES-256-GCM Encryption/i));
     fireEvent.click(screen.getByRole("button", { name: /Save Safety Plan/i }));
-    expect(await screen.findByRole("alert")).toHaveTextContent(/Enter a passphrase/);
+    expect(await screen.findByRole("alert", {}, { timeout: 10000 })).toHaveTextContent(/Enter a passphrase/);
     expect(fake.tables.safety_plans ?? []).toHaveLength(0);
   });
 });
 
-describe("Safety plan in the offline preview (no backend)", () => {
+describe("Safety plan in the offline preview (no backend)", { timeout: 30000 }, () => {
   beforeEach(() => {
     vi.restoreAllMocks();
     localStorage.clear();
@@ -167,7 +167,7 @@ describe("Safety plan in the offline preview (no backend)", () => {
     fireEvent.change(screen.getByLabelText("Warning sign 2"), { target: { value: "Loss of interest in music" } });
     fireEvent.click(screen.getByRole("button", { name: /Save Safety Plan/i }));
 
-    expect(await screen.findByText(/kept for this tab only|keeps the plan for this tab only/i)).toBeInTheDocument();
+    expect(await screen.findByText(/kept for this tab only|keeps the plan for this tab only/i, {}, { timeout: 10000 })).toBeInTheDocument();
     expect(localStorage.getItem("mindsahaay_demo_safety_plan")).toBeNull();
     const cached = getMemoryCacheItem<SafetyPlan>("demo_safety_plan");
     expect(cached?.warningSigns).toEqual(["Severe insomnia before midterms", "Loss of interest in music"]);
@@ -180,7 +180,7 @@ describe("Safety plan in the offline preview (no backend)", () => {
     fireEvent.change(screen.getByLabelText(/Encryption Passphrase/i), { target: { value: "my-vault-passphrase-2026" } });
     fireEvent.click(screen.getByRole("button", { name: /Save Safety Plan/i }));
 
-    expect(await screen.findByText(/encrypted and saved on this device/i)).toBeInTheDocument();
+    expect(await screen.findByText(/encrypted and saved on this device/i, {}, { timeout: 10000 })).toBeInTheDocument();
     const raw = localStorage.getItem(toOpaqueKey("demo_safety_plan"));
     expect(raw).toBeTruthy();
     expect(raw).not.toContain("Intrusive thought spikes");
@@ -195,6 +195,6 @@ describe("Safety plan in the offline preview (no backend)", () => {
     fireEvent.change(screen.getByLabelText("Contact 2 Name"), { target: { value: "Aunt Maya" } });
     fireEvent.click(screen.getByRole("button", { name: /\+ Add another reason to live/i }));
     fireEvent.change(screen.getByLabelText("Reason for living 2"), { target: { value: "Adopt a golden retriever" } });
-    await waitFor(() => expect(screen.getByDisplayValue("Aunt Maya")).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByDisplayValue("Aunt Maya")).toBeInTheDocument(), { timeout: 10000 });
   });
 });

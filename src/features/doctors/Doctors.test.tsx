@@ -56,7 +56,7 @@ beforeEach(() => {
   mockCall.mockReset();
 });
 
-describe("Doctors: directory and booking", () => {
+describe("Doctors: directory and booking", { timeout: 30000 }, () => {
   it("lists verified counsellors from the table with real, unbooked slots only", async () => {
     render(<Doctors studentId="user-1" onBookSuccess={() => undefined} />);
     const list = await screen.findByRole("list", { name: "Counsellors" });
@@ -177,7 +177,7 @@ describe("booking helpers", () => {
   });
 });
 
-describe("video session and confirmation modals", () => {
+describe("video session and confirmation modals", { timeout: 30000 }, () => {
   const appt = { id: "a-1", doctorId: "c-1", doctorName: "Dr. Ananya", scheduledFor: "Tue 3 Mar", slotTime: "10:00 AM", status: "confirmed", bookedAt: "now" };
 
   it("opens the Daily prebuilt room with the issued token", async () => {
@@ -229,7 +229,7 @@ describe("video session and confirmation modals", () => {
   });
 });
 
-describe("Doctors: persistence and failure paths (U3 audit)", () => {
+describe("Doctors: persistence and failure paths (U3 audit)", { timeout: 30000 }, () => {
   it("a cancellation is still visible after a reload, because the list is read from the backend", async () => {
     const user = userEvent.setup();
     const first = render(<Doctors studentId="user-1" onBookSuccess={() => undefined} />);

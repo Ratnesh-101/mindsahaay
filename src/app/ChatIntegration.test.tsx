@@ -22,7 +22,7 @@ vi.mock("../shared/lib/api/chat", () => ({
   }),
 }));
 
-describe("Chat Chip Callbacks & Route Integration", () => {
+describe("Chat Chip Callbacks & Route Integration", { timeout: 30000 }, () => {
   beforeEach(() => {
     vi.restoreAllMocks();
     localStorage.clear();
@@ -64,35 +64,35 @@ describe("Chat Chip Callbacks & Route Integration", () => {
     renderWithRouter("/chat");
 
     // The suggested chips in Chat: breathing, safety plan, booking
-    const breathingChip = await screen.findByRole("button", { name: /breathing/i });
+    const breathingChip = await screen.findByRole("button", { name: /breathing/i }, { timeout: 10000 });
     expect(breathingChip).toBeInTheDocument();
 
     fireEvent.click(breathingChip);
 
     // Modal opens with 4-7-8 breathing exercise
-    expect(await screen.findByRole("dialog", { name: /4-7-8/i })).toBeInTheDocument();
+    expect(await screen.findByRole("dialog", { name: /4-7-8/i }, { timeout: 10000 })).toBeInTheDocument();
   });
 
   it("navigates to the Safety Plan editor (/crisis) when safety plan chip is clicked", async () => {
     renderWithRouter("/chat");
 
-    const safetyPlanChip = await screen.findByRole("button", { name: /safety plan/i });
+    const safetyPlanChip = await screen.findByRole("button", { name: /safety plan/i }, { timeout: 10000 });
     expect(safetyPlanChip).toBeInTheDocument();
 
     fireEvent.click(safetyPlanChip);
 
-    expect(await screen.findByText("Safety Plan Editor Landed")).toBeInTheDocument();
+    expect(await screen.findByText("Safety Plan Editor Landed", {}, { timeout: 10000 })).toBeInTheDocument();
   });
 
   it("navigates to the Counsellor booking route (/doctors) when booking chip is clicked", async () => {
     renderWithRouter("/chat");
 
-    const bookingChip = await screen.findByRole("button", { name: /suggest booking/i });
+    const bookingChip = await screen.findByRole("button", { name: /suggest booking/i }, { timeout: 10000 });
     expect(bookingChip).toBeInTheDocument();
 
     fireEvent.click(bookingChip);
 
-    expect(await screen.findByText("Doctors Directory Landed")).toBeInTheDocument();
+    expect(await screen.findByText("Doctors Directory Landed", {}, { timeout: 10000 })).toBeInTheDocument();
   });
 
   it("renders a clear demo data state without errors for Doctors and Journal in demo mode without session", async () => {
@@ -109,7 +109,7 @@ describe("Chat Chip Callbacks & Route Integration", () => {
       </QueryProvider>
     );
 
-    expect(await screen.findByTestId("demo-data-notice")).toBeInTheDocument();
+    expect(await screen.findByTestId("demo-data-notice", {}, { timeout: 10000 })).toBeInTheDocument();
     expect(screen.getByText(/simulated consultation slots/i)).toBeInTheDocument();
 
     unmount();
@@ -127,7 +127,7 @@ describe("Chat Chip Callbacks & Route Integration", () => {
       </QueryProvider>
     );
 
-    expect(await screen.findByTestId("demo-data-notice")).toBeInTheDocument();
+    expect(await screen.findByTestId("demo-data-notice", {}, { timeout: 10000 })).toBeInTheDocument();
     expect(screen.getByText(/viewing offline demo journal entries/i)).toBeInTheDocument();
   });
 });

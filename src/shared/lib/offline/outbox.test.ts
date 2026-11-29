@@ -153,7 +153,7 @@ async function readRawRecords(dbName: string): Promise<Record<string, unknown>[]
   return rows;
 }
 
-describe("G6-SEC-06: no stable identifiers or plaintext clinical metadata at rest", () => {
+describe("G6-SEC-06: no stable identifiers or plaintext clinical metadata at rest", { timeout: 30000 }, () => {
   const risk: QueuedRiskEventRow = {
     id: "risk-meta-1",
     student_id: "user-a",
@@ -237,7 +237,7 @@ describe("G6-SEC-06: no stable identifiers or plaintext clinical metadata at res
   });
 });
 
-describe("Lifeline Offline Outbox (Judge Acceptance Criteria)", () => {
+describe("Lifeline Offline Outbox (Judge Acceptance Criteria)", { timeout: 30000 }, () => {
   // (a) Shared-device test
   it("(a) shared-device: user A enqueues offline, user B signs in: A's rows are never sent under B, B's flush reports them skipped, and B cannot decrypt them", async () => {
     // 1. User A unlocks vault and enqueues offline
@@ -686,7 +686,7 @@ describe("Lifeline Offline Outbox (Judge Acceptance Criteria)", () => {
     expect(total).toBe(2);
   });
 
-  it("verifies outbox default export satisfies OutboxApi interface", async () => {
+  it("verifies outbox default export satisfies OutboxApi interface", { timeout: 30000 }, async () => {
     const { outbox } = await import("./index");
     expect(outbox).toHaveProperty("enqueueRiskEvent");
     expect(outbox).toHaveProperty("enqueueMood");

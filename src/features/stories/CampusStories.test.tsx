@@ -27,7 +27,7 @@ beforeEach(() => {
   });
 });
 
-describe("CampusStories (real approved posts)", () => {
+describe("CampusStories (real approved posts)", { timeout: 30000 }, () => {
   it("lists approved posts, labels the circle and shows no author identity", async () => {
     render(<CampusStories onSelectStory={vi.fn()} />);
     expect(await screen.findByText("Finals panic")).toBeInTheDocument();

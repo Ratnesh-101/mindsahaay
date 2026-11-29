@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from "vitest";
 import { wellnessApi } from "./api";
+import { http, HttpResponse } from "msw";
 import { testServer } from "./shared/lib/api/testMocks";
 
 beforeAll(() => testServer.listen());
@@ -9,7 +10,7 @@ afterEach(() => {
 });
 afterAll(() => testServer.close());
 
-describe("src/api.ts compat shim & bug fixes", () => {
+describe("src/api.ts compat shim & bug fixes", { timeout: 30000 }, () => {
   describe("Bug Fix 1: Delegating PHQ-4 scoring to src/domain (clinical bands)", () => {
     it("assigns 'normal' band for PHQ-4 score <= 2", async () => {
       const res = await wellnessApi.saveAssessment("student-1", 1, [0, 1, 0, 0]);
@@ -70,6 +71,9 @@ describe("src/api.ts compat shim & bug fixes", () => {
     });
 
     it("does not false-positive on student idiomatic distress expressions", async () => {
+      // No handler existed for this route, so the request went to the real local server and waited for the 4 s abort.
+      // Answer it with a network error so the test exercises the same local fallback reply every time.
+      testServer.use(http.post("*/students/:studentId/chat", () => HttpResponse.error()));
       const res = await wellnessApi.sendChat("student-1", "This mid-term physics exam is killing me");
       expect(res.isCrisis).toBe(false);
     });
