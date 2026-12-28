@@ -8,6 +8,7 @@ export default tseslint.config(
   {
     ignores: [
       "dist/**",
+      "dist-pwa/**",
       "node_modules/**",
       "coverage/**",
       "test-results/**",
@@ -48,6 +49,23 @@ export default tseslint.config(
   {
     files: ["test_e2e.mjs"],
     languageOptions: { globals: { ...globals.node, ...globals.browser } },
+  },
+  {
+    files: ["scripts/**/*.{ts,mjs}", "eval/**/*.{ts,mjs}"],
+    languageOptions: { globals: { ...globals.node } },
+  },
+  {
+    files: ["public/offline.js"],
+    languageOptions: { globals: { ...globals.browser } },
+  },
+  {
+    files: ["public/sw.js"],
+    languageOptions: { globals: { ...globals.serviceworker } },
+  },
+  {
+    // Shipped as plain scripts; an unused catch binding is harmless there.
+    files: ["public/**/*.js"],
+    rules: { "@typescript-eslint/no-unused-vars": ["warn", { caughtErrors: "none" }] },
   },
 );
 

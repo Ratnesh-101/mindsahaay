@@ -70,28 +70,41 @@ describe("DailyMicroHabits Component", () => {
     expect(screen.getByText(/3 days checked in this fortnight/i)).toBeInTheDocument();
   });
 
-  it("toggles a habit on click and persists via session storage when vault is locked", async () => {
+  it("keeps habit state in memory only, never writes plaintext sessionStorage, and shows not-saved notice when vault is locked", async () => {
     vi.spyOn(SecureStoreModule, "isVaultLocked").mockReturnValue(true);
+    const setSecureItemSpy = vi.spyOn(SecureStoreModule, "setSecureItem");
+    const todayKey = new Date().toISOString().slice(0, 10);
+    // Even if stale plaintext exists in sessionStorage, locked mode must ignore it.
+    sessionStorage.setItem(`mindsahaay_session_habits_${todayKey}`, JSON.stringify(["h5"]));
 
     renderDailyMicroHabits();
+
+    expect(screen.getByTestId("habits-locked-notice")).toHaveTextContent(/not saved/i);
+    expect(screen.getByText("0 of 5 Completed")).toBeInTheDocument();
 
     const habitBtn = screen.getByRole("button", {
       name: /Morning Sunlight & Hydration: Not completed/i,
     });
     fireEvent.click(habitBtn);
 
-    // Now completed
+    // State updated in memory
     expect(screen.getByText("1 of 5 Completed")).toBeInTheDocument();
     expect(screen.getByText("20%")).toBeInTheDocument();
 
-    const todayKey = new Date().toISOString().slice(0, 10);
-    const sessionSaved = sessionStorage.getItem(`mindsahaay_session_habits_${todayKey}`);
-    expect(sessionSaved).not.toBeNull();
-    expect(JSON.parse(sessionSaved!)).toEqual(["h1"]);
+    // Never stored in plaintext sessionStorage or localStorage, and setSecureItem not called
+    expect(sessionStorage.getItem(`mindsahaay_session_habits_${todayKey}`)).toBe(
+      JSON.stringify(["h5"])
+    );
+    expect(localStorage.getItem(`habits_${todayKey}`)).toBeNull();
+    expect(setSecureItemSpy).not.toHaveBeenCalled();
   });
 
-  it("persists to secure store when vault is unlocked", async () => {
+  it("persists to secure store when vault is unlocked and surfaces saved status", async () => {
     vi.spyOn(SecureStoreModule, "isVaultLocked").mockReturnValue(false);
+    vi.spyOn(SecureStoreModule, "getSecureItem").mockResolvedValue({
+      status: "unlocked",
+      value: null,
+    });
     const setSecureItemSpy = vi
       .spyOn(SecureStoreModule, "setSecureItem")
       .mockResolvedValue({ status: "ok" });
@@ -105,6 +118,54 @@ describe("DailyMicroHabits Component", () => {
 
     const todayKey = new Date().toISOString().slice(0, 10);
     expect(setSecureItemSpy).toHaveBeenCalledWith(`habits_${todayKey}`, ["h2"]);
+    expect(await screen.findByTestId("habits-save-status")).toHaveTextContent(/saved/i);
+    expect(sessionStorage.getItem(`mindsahaay_session_habits_${todayKey}`)).toBeNull();
+  });
+
+  it("surfaces a role=alert error with retry when setSecureItem fails", async () => {
+    vi.spyOn(SecureStoreModule, "isVaultLocked").mockReturnValue(false);
+    vi.spyOn(SecureStoreModule, "getSecureItem").mockResolvedValue({
+      status: "unlocked",
+      value: null,
+    });
+    const setSecureItemSpy = vi
+      .spyOn(SecureStoreModule, "setSecureItem")
+      .mockResolvedValueOnce({ status: "failed" })
+      .mockResolvedValueOnce({ status: "ok" });
+
+    renderDailyMicroHabits();
+
+    fireEvent.click(
+      screen.getByRole("button", { name: /Morning Sunlight & Hydration: Not completed/i })
+    );
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(/could not save/i);
+    expect(screen.queryByTestId("habits-save-status")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /Retry save/i }));
+    await waitFor(() => {
+      expect(setSecureItemSpy).toHaveBeenCalledTimes(2);
+      expect(screen.getByTestId("habits-save-status")).toHaveTextContent(/saved/i);
+    });
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("surfaces a role=alert error when setSecureItem rejects", async () => {
+    vi.spyOn(SecureStoreModule, "isVaultLocked").mockReturnValue(false);
+    vi.spyOn(SecureStoreModule, "getSecureItem").mockResolvedValue({
+      status: "unlocked",
+      value: null,
+    });
+    vi.spyOn(SecureStoreModule, "setSecureItem").mockRejectedValueOnce(new Error("Crypto failure"));
+
+    renderDailyMicroHabits();
+
+    fireEvent.click(
+      screen.getByRole("button", { name: /Morning Sunlight & Hydration: Not completed/i })
+    );
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(/could not save/i);
   });
 
   it("celebrates when all 5 habits are completed without modifying any streaks", async () => {

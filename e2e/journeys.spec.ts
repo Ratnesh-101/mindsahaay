@@ -1,21 +1,33 @@
 ﻿import { test, expect, MAIN_ROUTES, SOS_NAME, gotoRoute, setTheme } from "./helpers";
 
 test.describe("demo login", () => {
-  test("student demo button leads to the dashboard", async ({ page }) => {
-    await page.goto("/login");
-    await page.getByRole("button", { name: /Offline preview \(sample data, no account\)/i }).click();
+  test("Demo button signs in anonymously, loads sample data, enforces demo refusals, and Exit demo signs out", async ({
+    page,
+  }) => {
+    await gotoRoute(page, "/login", { authenticated: false });
+    await page.getByRole("button", { name: /^Demo$/ }).click();
     await expect(page).toHaveURL(/\/dashboard$/);
-    await expect(page.getByText(/DEMO MODE ACTIVE/i)).toBeVisible();
-  });
+    await expect(page.getByTestId("demo-account-banner")).toContainText("Demo account. Sample data only.");
+    await expect(page.getByText(/Includes demo data/i).first()).toBeVisible();
 
-  test("role picker dialog lists demo identities and closes with Escape", async ({ page }) => {
-    await page.goto("/login");
-    await page.getByRole("button", { name: /More Roles/i }).click();
-    const dialog = page.getByRole("dialog");
-    await expect(dialog).toBeVisible();
-    await expect(dialog.getByRole("button", { name: /Counsellor/i })).toBeVisible();
-    await page.keyboard.press("Escape");
-    await expect(dialog).toBeHidden();
+    // Demo refusals are surfaced clearly in the UI (never fail silently).
+    await page.goto("/chat");
+    await expect(page.getByTestId("chat-demo-disabled")).toBeVisible();
+    await expect(page.getByLabel("Message for MindMate")).toBeDisabled();
+
+    await page.goto("/doctors");
+    await expect(page.getByTestId("doctors-demo-disabled")).toBeVisible();
+    await expect(page.getByRole("button", { name: /Book appointment/i })).toBeDisabled();
+
+    await page.goto("/stories");
+    await page.getByRole("tab", { name: "Campus Peer Circles" }).click();
+    await expect(page.getByTestId("community-demo-disabled").first()).toBeVisible();
+    await expect(page.getByRole("button", { name: /Join circle/i }).first()).toBeDisabled();
+
+    // Exit demo clears demo data and returns to login.
+    await page.getByRole("button", { name: "Exit demo" }).click();
+    await expect(page).toHaveURL(/\/login$/);
+    await expect(page.getByTestId("demo-account-banner")).toHaveCount(0);
   });
 });
 
@@ -223,7 +235,7 @@ test.describe("keyboard navigation", () => {
 
 test.describe("404", () => {
   test("unknown routes show a gentle not-found page with a helpline", async ({ page }) => {
-    await page.goto("/this-page-does-not-exist");
+    await gotoRoute(page, "/this-page-does-not-exist");
     await expect(page.getByRole("heading", { level: 1, name: /Take a gentle breath/i })).toBeVisible();
     await expect(page.getByText(/404/)).toBeVisible();
     await expect(page.getByRole("link", { name: /Tele-MANAS Helpline at 14416/i })).toBeVisible();
@@ -242,11 +254,22 @@ test.describe("zero-knowledge secure storage & crisis safety card (SEC-03)", () 
 
     // Click Save Safety Plan
     await page.getByRole("button", { name: /Save Safety Plan/i }).click();
-    await expect(page.getByText(/keeps the plan for this tab only/i)).toBeVisible();
+    await expect(page.getByRole("status").filter({ hasText: /Safety plan saved to your account/i })).toBeVisible();
 
     // Verify plaintext is NEVER saved to localStorage
     const rawPlaintext = await page.evaluate(() => localStorage.getItem("mindsahaay_demo_safety_plan"));
     expect(rawPlaintext).toBeNull();
+  });
+
+  test("crisis page and 24/7 helplines stay reachable signed out and offline", async ({ page, context }) => {
+    await gotoRoute(page, "/crisis", { authenticated: false });
+    await context.setOffline(true);
+    await expect(page.getByTestId("crisis-offline-note")).toBeVisible();
+    await expect(page.getByTestId("plan-signed-out")).toBeVisible();
+    await expect(page.locator('a[href="tel:14416"]').first()).toBeVisible();
+    await expect(page.locator('a[href="tel:18005990019"]').first()).toBeVisible();
+    await expect(page.locator('a[href="tel:112"]').first()).toBeVisible();
+    await context.setOffline(false);
   });
 
   test("settings account erasure purges data while preserving theme", async ({ page }) => {
@@ -255,7 +278,6 @@ test.describe("zero-knowledge secure storage & crisis safety card (SEC-03)", () 
     await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
 
     // Click Permanently Erase All Data
-    await page.getByRole("button", { name: /Permanently Erase All Data/i });
     await page.getByRole("button", { name: /Permanently Erase All Data/i }).click();
     await expect(page.getByText(/Permanently Erase MindSahaay Account\?/i)).toBeVisible();
 

@@ -29,11 +29,36 @@ function addRealMoods(studentId: string, n: number) {
 }
 
 test("Load demo data and Clear demo data work in the UI without touching real entries", async ({ browser, baseURL }) => {
-  const { page, context, id } = await signIn(browser, "demoui", baseURL);
+  const context = await browser.newContext({ baseURL });
+  let id = "";
   try {
+    const page = await context.newPage();
+    await page.goto("/login", { waitUntil: "networkidle" });
+    await page.getByRole("button", { name: /^Demo$/ }).click();
+    await page.waitForURL(/\/dashboard$/, { timeout: 30_000 });
+    id = await page.evaluate(() => {
+      const key = Object.keys(localStorage).find((k) => /^sb-.*-auth-token$/.test(k));
+      const parsed = key ? (JSON.parse(localStorage.getItem(key) || "{}") as { user?: { id?: string } }) : null;
+      if (!parsed?.user?.id) throw new Error("no anonymous user id in localStorage");
+      return parsed.user.id;
+    });
+
     addRealMoods(id, 2);
+
+    // Demo button loaded 26 demo moods + 3 demo screenings; clear them in /settings first so we also
+    // verify the empty-state "Load demo data" button in the UI (DemoDataPanel renders for isDemoUser).
     await page.goto("/settings", { waitUntil: "networkidle" });
-    // Nothing is loaded just by visiting the page.
+    await expect(page.getByText("Demo data is loaded")).toBeVisible({ timeout: 15_000 });
+    await page.getByRole("button", { name: "Clear demo data" }).click();
+    await page.getByRole("button", { name: "Yes, clear demo data" }).click();
+    await expect(page.getByText(/Demo data cleared: 26 sample check-ins and 3 sample screenings removed/)).toBeVisible({ timeout: 15_000 });
+    expect(demoCount("mood_entries", id)).toBe(0);
+    expect(demoCount("assessments", id)).toBe(0);
+    expect(realCount("mood_entries", id), "real rows survive Clear").toBe(2);
+
+    // Reloading keeps cleared state and shows "Load demo data" without auto-loading on visit.
+    await page.reload({ waitUntil: "networkidle" });
+    await expect(page.getByRole("button", { name: "Load demo data" })).toBeVisible();
     expect(demoCount("mood_entries", id)).toBe(0);
 
     await page.getByRole("button", { name: "Load demo data" }).click();
@@ -73,6 +98,7 @@ test("Load demo data and Clear demo data work in the UI without touching real en
     expect(realCount("mood_entries", id), "real rows survive Clear").toBe(2);
   } finally {
     await context.close();
+    if (id) adminSql(`delete from auth.users where id=${lit(id)};`);
   }
 });
 

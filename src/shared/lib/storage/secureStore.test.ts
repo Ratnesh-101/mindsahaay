@@ -1,5 +1,5 @@
 import "fake-indexeddb/auto";
-import { describe, it, expect, beforeEach } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import {
   toOpaqueKey,
   isVaultLocked,
@@ -15,10 +15,20 @@ import {
 } from "./secureStore";
 import { createVault, generateRecoveryCode, lockVault, getVaultPassphrase } from "../../../features/journal/vault";
 import { enqueueMood, hasUnsynced, clearAllOutboxDbs } from "../offline/outbox";
+import { supabase } from "../supabase";
+import { mockSession, mockUser } from "../api/testMocks";
 
 const TEST_PASSPHRASE = "secure test passphrase 2026";
 
 async function unlockTestVault() {
+  vi.spyOn(supabase.auth, "getSession").mockResolvedValue({
+    data: { session: mockSession },
+    error: null,
+  });
+  vi.spyOn(supabase.auth, "updateUser").mockResolvedValue({
+    data: { user: mockUser },
+    error: null,
+  });
   await createVault(TEST_PASSPHRASE, generateRecoveryCode());
 }
 
@@ -28,7 +38,10 @@ describe("secureStore: Encrypted-at-Rest Key-Value Storage", () => {
     sessionStorage.clear();
     clearSecureStoreMemory();
     lockVault();
-    sessionStorage.setItem("mindsahaay_demo_mode", "true"); // the preview flag is session-scoped
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
   });
 
   describe("Opaque Key Derivation", () => {
@@ -133,9 +146,6 @@ describe("secureStore: Encrypted-at-Rest Key-Value Storage", () => {
       localStorage.setItem("mindsahaay-anchor2", "Campus quadrangle walk");
       localStorage.setItem("mindsahaay-anchor3", "Singing bowl 432Hz");
       localStorage.setItem("mindsahaay-friend", "Rohan (Roommate) · +91 99999 88888");
-      localStorage.setItem("mindsahaay_demo_safety_plan", JSON.stringify({ warningSigns: ["Insomnia"] }));
-      localStorage.setItem("mindsahaay_demo_moods", JSON.stringify([{ score: 7, note: "Feeling okay" }]));
-      localStorage.setItem("mindsahaay_demo_vault_meta", JSON.stringify({ v: 1 }));
 
       // Run migration with passphrase
       await migrateSensitiveStorage(TEST_PASSPHRASE);
@@ -147,9 +157,6 @@ describe("secureStore: Encrypted-at-Rest Key-Value Storage", () => {
       expect(localStorage.getItem("mindsahaay-anchor2")).toBeNull();
       expect(localStorage.getItem("mindsahaay-anchor3")).toBeNull();
       expect(localStorage.getItem("mindsahaay-friend")).toBeNull();
-      expect(localStorage.getItem("mindsahaay_demo_safety_plan")).toBeNull();
-      expect(localStorage.getItem("mindsahaay_demo_moods")).toBeNull();
-      expect(localStorage.getItem("mindsahaay_demo_vault_meta")).toBeNull();
 
       // Verify raw storage contains ONLY ciphertext
       for (const key of Object.values(OPAQUE_KEY_MAP)) {
@@ -200,13 +207,11 @@ describe("secureStore: Encrypted-at-Rest Key-Value Storage", () => {
       // Populate app keys in localStorage
       localStorage.setItem("mindsahaay-theme", "dark");
       localStorage.setItem("i18nextLng", "hi");
-      sessionStorage.setItem("mindsahaay_demo_mode", "true"); // the preview flag is session-scoped
       localStorage.setItem("mindsahaay-habit-streak", "12");
       localStorage.setItem("sb-myproject-auth-token", "jwt.token.value");
       localStorage.setItem(toOpaqueKey("cbt_activities"), "ciphertext-data");
 
       // Populate sessionStorage
-      sessionStorage.setItem("mindsahaay_demo_vault_meta", "meta-blob");
       sessionStorage.setItem("sb-session", "session-token");
 
       // Verify vault was unlocked
@@ -220,13 +225,11 @@ describe("secureStore: Encrypted-at-Rest Key-Value Storage", () => {
       expect(localStorage.getItem("i18nextLng")).toBe("hi");
 
       // Verify all app-owned data is purged
-      expect(localStorage.getItem("mindsahaay_demo_mode")).toBeNull();
       expect(localStorage.getItem("mindsahaay-habit-streak")).toBeNull();
       expect(localStorage.getItem("sb-myproject-auth-token")).toBeNull();
       expect(localStorage.getItem(toOpaqueKey("cbt_activities"))).toBeNull();
 
       // Verify sessionStorage is purged
-      expect(sessionStorage.getItem("mindsahaay_demo_vault_meta")).toBeNull();
       expect(sessionStorage.getItem("sb-session")).toBeNull();
 
       // Verify vault is locked and memory cache is cleared

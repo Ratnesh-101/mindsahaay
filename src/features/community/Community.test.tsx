@@ -49,7 +49,7 @@ async function openCircle(user: ReturnType<typeof userEvent.setup>, name = "Exam
 }
 
 describe("Campus Circles", { timeout: 30000 }, () => {
-  it("lists circles and shows only approved posts without author identity", async () => {
+  it("lists circles and shows only approved posts without author identity or like counts", async () => {
     const user = userEvent.setup();
     await openCircle(user);
     expect(await screen.findByText("Finals panic")).toBeInTheDocument();
@@ -57,6 +57,9 @@ describe("Campus Circles", { timeout: 30000 }, () => {
     expect(screen.queryByText("Hidden pending")).not.toBeInTheDocument();
     expect(screen.getAllByText(/Anonymous peer/).length).toBeGreaterThan(0);
     expect(document.body.textContent).not.toContain("someone-else");
+    // Stories/posts have no likes per docs/33 even if likes_count > 0 in DB
+    expect(screen.queryByText(/found this helpful/i)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Helpful|Like/i })).not.toBeInTheDocument();
   });
 
   it("joins and leaves a circle", async () => {
@@ -341,18 +344,18 @@ describe("Stories hub", { timeout: 30000 }, () => {
     expect(await screen.findByRole("list", { name: "Circles" })).toBeInTheDocument();
   });
 
-  it("renders the story dialog with a labelled close button and a read-only helpful count", async () => {
+  it("renders the story dialog with a labelled close button and no likes count or like affordance", async () => {
     const onClose = vi.fn();
     const user = userEvent.setup();
     render(
       <StoryDetailModal
-        story={{ id: "s1", title: "Surviving finals", campus: "DU", theme: "Exams & Burnout", author: "Anon", fullText: "Full text body", likes: 3 }}
+        story={{ id: "s1", title: "Surviving finals", campus: "DU", theme: "Exams & Burnout", author: "Anon", fullText: "Full text body" }}
         onClose={onClose}
       />,
     );
     expect(screen.getByRole("dialog", { name: "Surviving finals" })).toBeInTheDocument();
-    expect(screen.getByText("3 found this helpful")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /Helpful/ })).not.toBeInTheDocument();
+    expect(screen.queryByText(/found this helpful/i)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Helpful|Like/i })).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Close story" }));
     expect(onClose).toHaveBeenCalled();
   });

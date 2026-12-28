@@ -73,5 +73,18 @@
     "policyVersion": "Policy Version",
     "statusActive": "Active",
     "statusRevoked": "Revoked"
+  },
+  "auth": {
+    "continueWithGoogle": "Continue with Google",
+    "demoButton": "Demo",
+    "demoStarting": "Starting demo…",
+    "demoLoadingData": "Loading sample data…",
+    "demoSubtitle": "Try MindSahaay with temporary sample data from the backend. No permanent account is created.",
+    "demoRealUserError": "You are already signed in with an account. Sign out before starting a demo session.",
+    "demoOfflineError": "You appear to be offline. Connect to the internet to start a demo session, or call a 24/7 crisis helpline above.",
+    "demoDisabledError": "Demo sign-in is currently disabled on the server. Please sign in with Google or an email link.",
+    "demoSignInError": "Unable to start demo session: {{message}}",
+    "demoLoadError": "Could not load sample demo data ({{message}}). Please try again.",
+    "demoLoadGenericError": "Could not load sample demo data. Please try again."
   }
 }

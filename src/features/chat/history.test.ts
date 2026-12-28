@@ -83,7 +83,6 @@ vi.mock("../../shared/lib/supabase", async () => {
 
 import { fake, resetFake } from "../journal/testSupport";
 import { createVault, lockVault, clearVaultState, generateRecoveryCode } from "../journal/vault";
-import { setDemoMode } from "../auth/demoMode";
 import {
   ChatLockedError,
   canSaveChats,
@@ -104,21 +103,13 @@ describe("chat history", () => {
     db.insertError = null;
     db.n = 0;
     clearVaultState();
-    setDemoMode(false);
     await createVault("correct horse battery", generateRecoveryCode());
   });
 
-  it("reports saving availability from vault and demo state", () => {
+  it("reports saving availability from vault state", () => {
     expect(canSaveChats()).toBe(true);
     lockVault();
     expect(canSaveChats()).toBe(false);
-  });
-
-  it("is not available in preview/demo mode", async () => {
-    setDemoMode(true);
-    expect(canSaveChats()).toBe(false);
-    await expect(createSession()).rejects.toBeInstanceOf(ChatLockedError);
-    setDemoMode(false);
   });
 
   it("round-trips messages and stores only ciphertext", async () => {

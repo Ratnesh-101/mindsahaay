@@ -9,7 +9,6 @@ import Onboarding from "../onboarding/Onboarding";
 import ConsentLedger from "./ConsentLedger";
 import QueryProvider from "../../app/providers/QueryProvider";
 import I18nProvider from "../../app/providers/I18nProvider";
-import * as DemoModule from "../auth/demoMode";
 import { i18n } from "../../app/providers/I18nProvider";
 import { fake, resetFake } from "../journal/testSupport";
 
@@ -76,19 +75,6 @@ describe("DPDP Consent & Onboarding Flow", () => {
     expect(fake.tables.consents ?? []).toHaveLength(0);
   });
 
-  it("preview mode: completes onboarding and keeps the choices for the preview", async () => {
-    vi.spyOn(DemoModule, "isDemoModeActive").mockReturnValue(true);
-    renderOnboarding();
-    fireEvent.change(screen.getByLabelText(/How should we address you/i), { target: { value: "Aarav" } });
-    fireEvent.click(screen.getByLabelText(/Age Confirmation \(18\+\)/i));
-    fireEvent.click(screen.getByLabelText(/Counsellor context sharing/i));
-    fireEvent.click(screen.getByRole("button", { name: /Accept & Enter MindSahaay/i }));
-    await waitFor(() => expect(screen.getByText("Dashboard Landed")).toBeInTheDocument(), { timeout: 10000 });
-    const parsed = JSON.parse(localStorage.getItem("mindsahaay_demo_consents")!);
-    expect(parsed.data_processing).toBe(true);
-    expect(parsed.counsellor_sharing).toBe(true);
-  });
-
   it("real account: writes each chosen consent and the alias, then continues", { timeout: 30000 }, async () => {
     renderOnboarding();
     fireEvent.change(screen.getByLabelText(/How should we address you/i), { target: { value: "Night Owl" } });
@@ -136,15 +122,6 @@ describe("Consent ledger", () => {
     localStorage.clear();
     resetFake({ profiles: [{ id: "user-1", role: "student", alias: "student" }] });
     i18n.changeLanguage("en");
-  });
-
-  it("preview mode: renders the ledger and handles revocation", async () => {
-    vi.spyOn(DemoModule, "isDemoModeActive").mockReturnValue(true);
-    renderWithProviders(<ConsentLedger />);
-    expect(screen.getByText(/Active Consent Status/i)).toBeInTheDocument();
-    expect(screen.getByText(/Immutable Append-Only Audit Ledger/i)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: /Revoke Consent for Core Wellbeing Data & Storage/i }));
-    expect(await screen.findByRole("button", { name: /Grant Consent for Core Wellbeing Data & Storage/i })).toBeInTheDocument();
   });
 
   it("real account: shows exactly what the ledger holds, with no invented history", async () => {

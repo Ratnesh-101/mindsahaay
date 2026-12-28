@@ -3,7 +3,7 @@ import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from "vitest
 import { fetchMoods, addMood } from "./moods";
 import { AuthRequiredError, ValidationError } from "./errors";
 import { supabase } from "../supabase";
-import { testServer, mockSession } from "./testMocks";
+import { testServer, mockSession, mockUser } from "./testMocks";
 import { createVault, generateRecoveryCode, lockVault } from "../../../features/journal/vault";
 import { getOutboxStatus, clearAllOutboxDbs } from "../offline/outbox";
 
@@ -75,9 +75,12 @@ describe("moods API module", { timeout: 30000 }, () => {
   });
 
   it("enqueues mood entry when offline with a client UUID", async () => {
-    sessionStorage.setItem("mindsahaay_demo_mode", "true");
     vi.spyOn(supabase.auth, "getSession").mockResolvedValue({
       data: { session: mockSession },
+      error: null,
+    });
+    vi.spyOn(supabase.auth, "updateUser").mockResolvedValue({
+      data: { user: mockUser },
       error: null,
     });
     vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);

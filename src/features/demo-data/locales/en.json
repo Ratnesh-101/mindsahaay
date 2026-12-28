@@ -22,8 +22,6 @@
   "errorAuth": "Please sign in again to use demo data.",
   "errorUnavailable": "Demo data is not available on this server yet.",
   "retry": "Try again",
-  "previewTitle": "This preview already uses sample data",
-  "previewBody": "You are in the offline preview, which shows sample content without a backend. Sign in with a real account to add labelled demo data to it.",
   "badge": "Demo",
   "includesNotice": "Includes demo data",
   "tagDemoCount": "{{n}} Demo"

@@ -7,9 +7,8 @@ vi.mock("../../shared/lib/supabase", async () => (await import("../journal/testS
 import CrisisPage from "./CrisisPage";
 import QueryProvider from "../../app/providers/QueryProvider";
 import I18nProvider from "../../app/providers/I18nProvider";
-import * as DemoModule from "../auth/demoMode";
-import type { SafetyPlan } from "../../shared/lib/api/safetyPlan";
-import { toOpaqueKey, getMemoryCacheItem, clearSecureStoreMemory } from "../../shared/lib/storage/secureStore";
+import * as AuthModule from "../../app/providers/AuthProvider";
+import { clearSecureStoreMemory } from "../../shared/lib/storage/secureStore";
 import { fake, resetFake } from "../journal/testSupport";
 
 const onlineMock = vi.hoisted(() => ({ online: true }));
@@ -151,50 +150,31 @@ describe("Safety plan for a real account (saved to the backend)", { timeout: 300
   });
 });
 
-describe("Safety plan in the offline preview (no backend)", { timeout: 30000 }, () => {
+describe("Safety plan when signed out", () => {
   beforeEach(() => {
     vi.restoreAllMocks();
-    localStorage.clear();
-    clearSecureStoreMemory();
     resetFake();
-    vi.spyOn(DemoModule, "isDemoModeActive").mockReturnValue(true);
   });
 
-  it("says plainly that a preview plan without a passphrase is kept for this tab only", async () => {
+  it("shows 24/7 helplines without error and notes signing in for a saved plan", () => {
+    vi.spyOn(AuthModule, "useOptionalAuth").mockReturnValue({
+      user: null,
+      session: null,
+      profile: null,
+      role: null,
+      loading: false,
+      error: null,
+      signInWithEmail: vi.fn(),
+      signInWithGoogle: vi.fn(),
+      signOut: vi.fn(),
+      refreshProfile: vi.fn(),
+    });
+
     renderCrisisPage();
-    fireEvent.change(screen.getByLabelText("Warning sign 1"), { target: { value: "Severe insomnia before midterms" } });
-    fireEvent.click(screen.getByRole("button", { name: /\+ Add another warning sign/i }));
-    fireEvent.change(screen.getByLabelText("Warning sign 2"), { target: { value: "Loss of interest in music" } });
-    fireEvent.click(screen.getByRole("button", { name: /Save Safety Plan/i }));
-
-    expect(await screen.findByText(/kept for this tab only|keeps the plan for this tab only/i, {}, { timeout: 10000 })).toBeInTheDocument();
-    expect(localStorage.getItem("mindsahaay_demo_safety_plan")).toBeNull();
-    const cached = getMemoryCacheItem<SafetyPlan>("demo_safety_plan");
-    expect(cached?.warningSigns).toEqual(["Severe insomnia before midterms", "Loss of interest in music"]);
-  });
-
-  it("encrypts the preview plan with AES-GCM when a passphrase is given, with zero plaintext in localStorage", async () => {
-    renderCrisisPage();
-    fireEvent.change(screen.getByLabelText("Warning sign 1"), { target: { value: "Intrusive thought spikes" } });
-    fireEvent.click(screen.getByLabelText(/Enable Zero-Knowledge AES-256-GCM Encryption/i));
-    fireEvent.change(screen.getByLabelText(/Encryption Passphrase/i), { target: { value: "my-vault-passphrase-2026" } });
-    fireEvent.click(screen.getByRole("button", { name: /Save Safety Plan/i }));
-
-    expect(await screen.findByText(/encrypted and saved on this device/i, {}, { timeout: 10000 })).toBeInTheDocument();
-    const raw = localStorage.getItem(toOpaqueKey("demo_safety_plan"));
-    expect(raw).toBeTruthy();
-    expect(raw).not.toContain("Intrusive thought spikes");
-    expect(JSON.parse(raw!).algorithm).toBe("AES-GCM");
-  });
-
-  it("adds coping strategies, contacts and reasons to live", async () => {
-    renderCrisisPage();
-    fireEvent.click(screen.getByRole("button", { name: /\+ Add another coping strategy/i }));
-    fireEvent.change(screen.getByLabelText("Coping strategy 2"), { target: { value: "Listen to lo-fi beats" } });
-    fireEvent.click(screen.getByRole("button", { name: /\+ Add another contact/i }));
-    fireEvent.change(screen.getByLabelText("Contact 2 Name"), { target: { value: "Aunt Maya" } });
-    fireEvent.click(screen.getByRole("button", { name: /\+ Add another reason to live/i }));
-    fireEvent.change(screen.getByLabelText("Reason for living 2"), { target: { value: "Adopt a golden retriever" } });
-    await waitFor(() => expect(screen.getByDisplayValue("Aunt Maya")).toBeInTheDocument(), { timeout: 10000 });
+    expect(screen.getByTestId("plan-signed-out")).toBeInTheDocument();
+    expect(screen.queryByTestId("plan-load-error")).not.toBeInTheDocument();
+    expect(screen.getByLabelText(/Call Tele-MANAS at 14416/i)).toHaveAttribute("href", "tel:14416");
+    expect(screen.getByLabelText(/Call KIRAN Helpline at 1800-599-0019/i)).toHaveAttribute("href", "tel:18005990019");
+    expect(screen.getByLabelText(/Dial Emergency 112/i)).toHaveAttribute("href", "tel:112");
   });
 });

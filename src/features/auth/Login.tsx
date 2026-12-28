@@ -1,39 +1,42 @@
-import React, { useState } from "react";
+import React, { useRef, useState } from "react";
 import { useNavigate } from "react-router";
+import { useTranslation } from "react-i18next";
 import { useAuth } from "../../app/providers/AuthProvider";
-import { setDemoMode, setDemoRole, isDemoModeActive } from "./demoMode";
-import { sampleUsers, type UserProfile } from "../../shared/data/mockData";
+import { supabase } from "../../shared/lib/supabase";
+import { loadDemoData } from "../demo-data";
+import { clearAllLocalUserData } from "../../shared/lib/storage/secureStore";
 import Icon from "../../shared/ui/Icon";
-import Modal from "../../shared/ui/Modal";
 
 interface LoginProps {
-  onLogin?: (user: UserProfile) => void;
   openTerms?: () => void;
   openPrivacy?: () => void;
   openSos?: () => void;
 }
 
 export default function Login({
-  onLogin,
   openTerms = () => {},
   openPrivacy = () => {},
   openSos,
 }: LoginProps) {
-  const { signInWithEmail, signInWithGoogle, loading: authLoading } = useAuth();
+  const { t, i18n } = useTranslation();
+  const { user, signInWithEmail, signInWithGoogle, signOut, loading: authLoading } = useAuth();
   const navigate = useNavigate();
 
   const [email, setEmail] = useState("");
   const [magicLinkSent, setMagicLinkSent] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [showDemoRolePicker, setShowDemoRolePicker] = useState(false);
+  const [demoStep, setDemoStep] = useState<"signing_in" | "loading_data" | null>(null);
+  const demoLockRef = useRef(false);
 
-  const _isDemo = isDemoModeActive();
+  const isRealSignedInUser = Boolean(user && !user.is_anonymous);
+  const demoBusy = demoStep !== null;
+  const isHindi = (i18n.language || "en").startsWith("hi");
 
   const handleMagicLinkSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!email || !email.includes("@")) {
-      setAuthError("Please enter a valid university email address.");
+      setAuthError("Please enter a valid university or personal email address.");
       return;
     }
 
@@ -44,9 +47,7 @@ export default function Login({
     setIsSubmitting(false);
 
     if (error) {
-      setAuthError(
-        `Unable to send magic link: ${error.message}. You can use Demo Mode below to preview without a backend.`
-      );
+      setAuthError(`Unable to send magic link: ${error.message}`);
     } else {
       setMagicLinkSent(true);
     }
@@ -58,22 +59,114 @@ export default function Login({
     const { error } = await signInWithGoogle();
     setIsSubmitting(false);
     if (error) {
-      setAuthError(
-        `Google SSO sign-in failed: ${error.message}. You can use Demo Mode below to preview.`
-      );
+      setAuthError(`Unable to sign in with Google: ${error.message}`);
     }
   };
 
-  const handleStartDemo = (role: "student" | "counsellor" | "moderator" | "institution_admin" = "student") => {
-    setDemoMode(true);
-    setDemoRole(role);
-    setShowDemoRolePicker(false);
-    if (onLogin) {
-      const match = sampleUsers.find((u) => u.email.includes(role)) || sampleUsers[0];
-      onLogin(match);
+  const handleStartDemo = async () => {
+    if (demoLockRef.current || demoBusy || isSubmitting) return;
+
+    if (user && !user.is_anonymous) {
+      setAuthError(
+        t(
+          "auth.demoRealUserError",
+          "You are already signed in with an account. Sign out before starting a demo session.",
+        ),
+      );
+      return;
     }
-    navigate("/dashboard", { replace: true });
+
+    if (typeof navigator !== "undefined" && navigator.onLine === false) {
+      setAuthError(
+        t(
+          "auth.demoOfflineError",
+          "You appear to be offline. Connect to the internet to start a demo session, or call a 24/7 crisis helpline above.",
+        ),
+      );
+      return;
+    }
+
+    demoLockRef.current = true;
+    setAuthError(null);
+    setDemoStep("signing_in");
+
+    let createdAnonSession = false;
+    try {
+      if (!user?.is_anonymous) {
+        const { data, error } = await supabase.auth.signInAnonymously();
+        if (error) {
+          const msg = error.message || "Request failed";
+          const isDisabled = /anonymous.*disabled|signups?\s+not\s+allowed|disabled/i.test(msg);
+          setAuthError(
+            isDisabled
+              ? t(
+                  "auth.demoDisabledError",
+                  "Demo sign-in is currently disabled on the server. Please sign in with Google or an email link.",
+                )
+              : t("auth.demoSignInError", {
+                  message: msg,
+                  defaultValue: `Unable to start demo session: ${msg}`,
+                }),
+          );
+          return;
+        }
+        if (!data?.session && !data?.user) {
+          setAuthError(
+            t("auth.demoSignInError", {
+              message: "No session was returned.",
+              defaultValue: "Unable to start demo session: No session was returned.",
+            }),
+          );
+          return;
+        }
+        createdAnonSession = true;
+      }
+
+      setDemoStep("loading_data");
+      await loadDemoData();
+      navigate("/dashboard", { replace: true });
+    } catch (err) {
+      if (createdAnonSession) {
+        try {
+          await signOut();
+        } catch {
+          // Ensure local device state is wiped even if signOut fails.
+        }
+        await clearAllLocalUserData({ discardOutbox: true });
+      }
+      if (typeof navigator !== "undefined" && navigator.onLine === false) {
+        setAuthError(
+          t(
+            "auth.demoOfflineError",
+            "You appear to be offline. Connect to the internet to start a demo session, or call a 24/7 crisis helpline above.",
+          ),
+        );
+      } else {
+        const message = err instanceof Error && err.message ? err.message : "";
+        setAuthError(
+          message
+            ? t("auth.demoLoadError", {
+                message,
+                defaultValue: `Could not load sample demo data (${message}). Please try again.`,
+              })
+            : t(
+                "auth.demoLoadGenericError",
+                "Could not load sample demo data. Please try again.",
+              ),
+        );
+      }
+    } finally {
+      demoLockRef.current = false;
+      setDemoStep(null);
+    }
   };
+
+  const demoButtonLabel =
+    demoStep === "signing_in"
+      ? t("auth.demoStarting", isHindi ? "डेमो शुरू हो रहा है…" : "Starting demo…")
+      : demoStep === "loading_data"
+        ? t("auth.demoLoadingData", isHindi ? "नमूना डेटा लोड हो रहा है…" : "Loading sample data…")
+        : t("auth.demoButton", isHindi ? "डेमो" : "Demo");
 
   return (
     <main className="login-shell">
@@ -119,7 +212,7 @@ export default function Login({
         </div>
         <div className="quote-card">
           <p>“Taking care of yourself is not a distraction from your education. It is the very foundation of it.”</p>
-          <span>Student Wellness Collective · Delhi University</span>
+          <span>Student Wellness · Confidential Care</span>
         </div>
       </section>
 
@@ -134,15 +227,14 @@ export default function Login({
           <h2>Continue your wellness journey</h2>
           <p className="muted">Sign in with your university credentials or an email magic link.</p>
 
-          {/* Google SSO Button */}
+          {/* Google Button */}
           <button
             type="button"
             className="social-btn"
             onClick={handleGoogleSignIn}
-            disabled={isSubmitting || authLoading}
-            aria-label="Continue with Campus Google SSO"
+            disabled={isSubmitting || demoBusy || authLoading}
           >
-            <span className="google-g" aria-hidden="true">G</span> Continue with Campus Google SSO
+            <span className="google-g" aria-hidden="true">G</span> Continue with Google
           </button>
 
           <div className="divider"><span>or sign in with passwordless magic link</span></div>
@@ -162,6 +254,12 @@ export default function Login({
               </span>
               <p style={{ color: "var(--danger)", fontSize: 13, lineHeight: 1.4 }}>{authError}</p>
             </div>
+          )}
+
+          {demoBusy && (
+            <p role="status" aria-live="polite" className="muted" style={{ fontSize: 13, marginBottom: 10 }}>
+              {demoButtonLabel}
+            </p>
           )}
 
           {magicLinkSent ? (
@@ -199,21 +297,20 @@ export default function Login({
                 style={{ textAlign: "left", width: "100%", padding: "0 14px", marginBottom: 12 }}
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                placeholder="e.g. aarav.singh@du.ac.in"
+                placeholder="name@university.ac.in"
                 required
                 autoComplete="email"
               />
               <button
                 type="submit"
                 className="primary-btn full"
-                disabled={isSubmitting || authLoading}
+                disabled={isSubmitting || demoBusy || authLoading}
               >
                 {isSubmitting ? "Sending Magic Link…" : "Send Passwordless Magic Link"} <Icon name="arrow" size={18} />
               </button>
             </form>
           )}
 
-          {/* EXPLICIT CLEARLY-LABELLED DEMO MODE CARD */}
           <div
             style={{
               marginTop: 24,
@@ -224,38 +321,38 @@ export default function Login({
               textAlign: "center",
             }}
           >
-            <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 6, marginBottom: 6 }}>
-              <span aria-hidden="true">⚡</span>
-              <strong style={{ fontSize: 13, color: "oklch(0.35 0.09 70)" }}>
-                OFFLINE PREVIEW (SAMPLE DATA, NO ACCOUNT)
-              </strong>
-            </div>
             <p style={{ fontSize: 12, color: "oklch(0.4 0.05 70)", margin: "0 0 12px", lineHeight: 1.4 }}>
-              Preview MindSahaay with mock student, counsellor, and moderator data without requiring live Supabase credentials.
+              {t(
+                "auth.demoSubtitle",
+                isHindi
+                  ? "अस्थायी डेमो सत्र में बैकएंड से प्राप्त नमूना डेटा के साथ माइंडसहाय देखें।"
+                  : "Try MindSahaay with temporary sample data from the backend. No permanent account is created.",
+              )}
             </p>
-            <div style={{ display: "flex", gap: 8, justifyContent: "center", flexWrap: "wrap" }}>
-              <button
-                type="button"
-                className="primary-btn"
-                onClick={() => handleStartDemo("student")}
-                style={{
-                  background: "oklch(0.53 0.115 170)",
-                  fontSize: 13,
-                  minHeight: 38,
-                  padding: "0 14px",
-                }}
-              >
-                Offline preview (sample data, no account)
-              </button>
-              <button
-                type="button"
-                className="outline-btn"
-                onClick={() => setShowDemoRolePicker(true)}
-                style={{ fontSize: 13, minHeight: 38, padding: "0 14px" }}
-              >
-                More Roles…
-              </button>
-            </div>
+            <button
+              type="button"
+              className="primary-btn"
+              onClick={() => void handleStartDemo()}
+              disabled={demoBusy || isSubmitting || authLoading || isRealSignedInUser}
+              aria-busy={demoBusy}
+              style={{
+                background: "oklch(0.53 0.115 170)",
+                fontSize: 13,
+                minHeight: 44,
+                minWidth: 120,
+                padding: "0 18px",
+              }}
+            >
+              {demoButtonLabel}
+            </button>
+            {isRealSignedInUser && (
+              <p className="muted" style={{ fontSize: 12, marginTop: 8 }}>
+                {t(
+                  "auth.demoRealUserError",
+                  "You are already signed in with an account. Sign out before starting a demo session.",
+                )}
+              </p>
+            )}
           </div>
 
           <p className="terms">
@@ -272,75 +369,6 @@ export default function Login({
           </div>
         </div>
       </section>
-
-      {/* Demo Role Picker Modal */}
-      {showDemoRolePicker && (
-        <Modal onClose={() => setShowDemoRolePicker(false)} ariaLabel="Select Demo Mode Role">
-          <div className="modal-head">
-            <div>
-              <span className="eyebrow green">EXPLORE DEMO ROLES</span>
-              <h3>Choose Demo Identity</h3>
-            </div>
-            <button className="icon-btn" onClick={() => setShowDemoRolePicker(false)} aria-label="Close modal">
-              <Icon name="x" />
-            </button>
-          </div>
-
-          <div className="care-plan-list">
-            <button
-              type="button"
-              className="care-step interactive"
-              style={{ width: "100%", textAlign: "left", cursor: "pointer", border: "1px solid var(--line)" }}
-              onClick={() => handleStartDemo("student")}
-            >
-              <div className="avatar" style={{ margin: 0 }}>AS</div>
-              <div>
-                <strong>Aarav Singh (Student)</strong>
-                <p className="muted" style={{ fontSize: 12 }}>Undergraduate · Check-ins, PHQ-9, Chat, Journal, Stories</p>
-              </div>
-            </button>
-
-            <button
-              type="button"
-              className="care-step interactive"
-              style={{ width: "100%", textAlign: "left", cursor: "pointer", border: "1px solid var(--line)" }}
-              onClick={() => handleStartDemo("counsellor")}
-            >
-              <div className="avatar" style={{ margin: 0, background: "var(--lilac)" }}>AS</div>
-              <div>
-                <strong>Dr. Ananya Sharma (Counsellor)</strong>
-                <p className="muted" style={{ fontSize: 12 }}>Campus Psychologist · View appointments & consented student contexts</p>
-              </div>
-            </button>
-
-            <button
-              type="button"
-              className="care-step interactive"
-              style={{ width: "100%", textAlign: "left", cursor: "pointer", border: "1px solid var(--line)" }}
-              onClick={() => handleStartDemo("moderator")}
-            >
-              <div className="avatar" style={{ margin: 0, background: "var(--amber)" }}>RV</div>
-              <div>
-                <strong>Rohan Verma (Community Moderator)</strong>
-                <p className="muted" style={{ fontSize: 12 }}>Peer Volunteer · Review and approve submitted campus stories</p>
-              </div>
-            </button>
-
-            <button
-              type="button"
-              className="care-step interactive"
-              style={{ width: "100%", textAlign: "left", cursor: "pointer", border: "1px solid var(--line)" }}
-              onClick={() => handleStartDemo("institution_admin")}
-            >
-              <div className="avatar" style={{ margin: 0, background: "var(--primary-dark)" }}>DW</div>
-              <div>
-                <strong>Dean of Student Welfare (Administrator)</strong>
-                <p className="muted" style={{ fontSize: 12 }}>Institutional aggregate wellbeing indicators & stressor heatmaps</p>
-              </div>
-            </button>
-          </div>
-        </Modal>
-      )}
     </main>
   );
 }

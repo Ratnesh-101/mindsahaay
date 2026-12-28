@@ -13,18 +13,8 @@ export const FUNCTIONS_SLUG: string =
   (typeof import.meta !== "undefined" && import.meta.env?.VITE_FUNCTIONS_SLUG) || "server";
 
 // ------------------------------------------------------------------------------
-// Environment & Demo Mode Detection
+// Configuration Status (never throws at import; UI renders config + helplines)
 // ------------------------------------------------------------------------------
-const isDemoMode: boolean = Boolean(
-  (typeof import.meta !== "undefined" &&
-    (import.meta.env?.VITE_DEMO_MODE === "true" ||
-      import.meta.env?.VITE_DEMO_MODE === true ||
-      import.meta.env?.MODE === "test")) ||
-    (typeof window !== "undefined" &&
-      window.localStorage?.getItem("mindsahaay_demo_mode") === "true") ||
-    (typeof process !== "undefined" && process.env?.NODE_ENV === "test"),
-);
-
 const envUrl: string =
   (typeof import.meta !== "undefined" && import.meta.env?.VITE_SUPABASE_URL) ||
   (projectId ? `https://${projectId}.supabase.co` : "");
@@ -34,17 +24,10 @@ const envKey: string =
   publicAnonKey ||
   "";
 
-// Require Supabase credentials outside demo/test mode
-if (!isDemoMode && (!envUrl || !envKey)) {
-  throw new Error(
-    "MindSahaay Configuration Error: Missing required environment variables VITE_SUPABASE_URL and/or VITE_SUPABASE_ANON_KEY.\n" +
-      "Please provide valid Supabase credentials in your .env or .env.local file.\n" +
-      "To run MindSahaay in offline/demo mode without Supabase backend credentials, launch with VITE_DEMO_MODE=true.",
-  );
-}
+export const isSupabaseConfigured: boolean = Boolean(envUrl && envKey);
 
-export const SUPABASE_URL: string = envUrl || "https://demo.supabase.co";
-export const SUPABASE_ANON_KEY: string = envKey || "demo-anon-key";
+export const SUPABASE_URL: string = envUrl;
+export const SUPABASE_ANON_KEY: string = envKey;
 
 export const FUNCTIONS_BASE_URL: string = `${SUPABASE_URL}/functions/v1/${FUNCTIONS_SLUG}`;
 
@@ -65,6 +48,13 @@ let clientPromise: Promise<SupabaseClient> | null = null;
 
 /** Resolves the real Supabase client, creating it on first call. */
 export function getSupabase(): Promise<SupabaseClient> {
+  if (!isSupabaseConfigured) {
+    return Promise.reject(
+      new Error(
+        "Supabase is not configured. Missing VITE_SUPABASE_URL or VITE_SUPABASE_ANON_KEY.",
+      ),
+    );
+  }
   if (!clientPromise) {
     clientPromise = import("./supabaseClient").then((m) =>
       m.createSupabaseClient(SUPABASE_URL, SUPABASE_ANON_KEY),
@@ -122,6 +112,7 @@ const AUTH_ASYNC_METHODS = [
   "getSession",
   "getUser",
   "updateUser",
+  "signInAnonymously",
   "signInWithOtp",
   "signInWithOAuth",
   "signInWithPassword",

@@ -46,8 +46,12 @@ Configure these variables in your Supabase project dashboard or local `.env`:
 | `SUPABASE_URL` | Supabase project API URL | Yes | `https://xyz.supabase.co` |
 | `SUPABASE_ANON_KEY` | Public anonymous API key (for RLS-scoped calls) | Yes | `eyJhbGciOi...` |
 | `SUPABASE_SERVICE_ROLE_KEY` | Service role key for admin/audit operations | Yes | `eyJhbGciOi...` |
-| `ANTHROPIC_API_KEY` | Anthropic Claude API key for AI Companion | Yes | `sk-ant-api03-...` |
-| `DAILY_API_KEY` | Daily.co API key for tele-consultation video rooms | Yes | `da_...` (or fallback mock) |
+| `ANTHROPIC_API_KEY` | Anthropic Claude API key for AI Companion | Yes (when `AI_PROVIDER=claude`) | `sk-ant-api03-...` |
+| `ANTHROPIC_MODEL` | Override Anthropic model ID | Optional | `claude-opus-5-5` |
+| `AI_PROVIDER` | Active LLM provider (`claude`, `gemini`, or `none`) | Optional | `claude` |
+| `GEMINI_API_KEY` | Google Gemini API key when `AI_PROVIDER=gemini` | Conditional | `AIza...` |
+| `GEMINI_MODEL` | Override Gemini model ID | Optional | `gemini-3.8-flash` |
+| `DAILY_API_KEY` | Daily.co API key for tele-consultation video rooms (returns `503 VIDEO_SERVICE_UNCONFIGURED` when unset) | Yes (for video rooms) | `da_...` |
 | `ALLOWED_ORIGINS` | Comma-delimited list of permitted CORS origins | Yes | `http://localhost:5173,http://localhost:8443,https://mindsahaay.org` |
 | `FUNCTION_SLUG` | Edge function mounting slug (defaults to folder name `server`) | Optional | `server` |
 | `PORT` | Edge runtime port (local dev) | Optional | `54321` / `8443` |

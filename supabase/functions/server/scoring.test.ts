@@ -17,14 +17,14 @@ function answersSumming(len: number, total: number): number[] {
 
 describe("PHQ-4 bands", () => {
   const cases: Array<[number, string]> = [
-    [0, "Normal"],
-    [2, "Normal"],
-    [3, "Mild"],
-    [5, "Mild"],
-    [6, "Moderate"],
-    [8, "Moderate"],
-    [9, "Severe"],
-    [12, "Severe"],
+    [0, "normal"],
+    [2, "normal"],
+    [3, "mild"],
+    [5, "mild"],
+    [6, "moderate"],
+    [8, "moderate"],
+    [9, "severe"],
+    [12, "severe"],
   ];
   it.each(cases)("total %i is %s", (total, severity) => {
     const r = scoreAssessment("phq4", answersSumming(4, total));
@@ -51,16 +51,16 @@ describe("PHQ-4 bands", () => {
 
 describe("PHQ-9 bands", () => {
   const cases: Array<[number, string]> = [
-    [0, "Minimal or None"],
-    [4, "Minimal or None"],
-    [5, "Mild"],
-    [9, "Mild"],
-    [10, "Moderate"],
-    [14, "Moderate"],
-    [15, "Moderately Severe"],
-    [19, "Moderately Severe"],
-    [20, "Severe"],
-    [27, "Severe"],
+    [0, "minimal"],
+    [4, "minimal"],
+    [5, "mild"],
+    [9, "mild"],
+    [10, "moderate"],
+    [14, "moderate"],
+    [15, "moderately severe"],
+    [19, "moderately severe"],
+    [20, "severe"],
+    [27, "severe"],
   ];
   // Total is placed in items 1-8 only so item 9 stays 0 (max 24); 25-27 need item 9.
   it.each(cases.filter(([t]) => t <= 24))("total %i is %s", (total, severity) => {
@@ -71,16 +71,16 @@ describe("PHQ-9 bands", () => {
     expect(r.item9_flag).toBe(false);
   });
 
-  it("scores the maximum 27 as Severe with item 9 flagged", () => {
+  it("scores the maximum 27 as severe with item 9 flagged", () => {
     const r = scoreAssessment("phq9", new Array(9).fill(3));
     expect(r.total).toBe(27);
-    expect(r.severity).toBe("Severe");
+    expect(r.severity).toBe("severe");
     expect(r.item9_flag).toBe(true);
   });
 
   it.each([1, 2, 3])("item 9 value %i flags crisis protocol even when the total is minimal", (v) => {
     const r = scoreAssessment("phq9", [0, 0, 0, 0, 0, 0, 0, 0, v]);
-    expect(r.severity).toBe("Minimal or None");
+    expect(r.severity).toBe("minimal");
     expect(r.item9_flag).toBe(true);
     expect(r.crisis).toBe(true);
     expect(r.crisisProtocol?.helplines).toEqual({
@@ -106,14 +106,14 @@ describe("PHQ-9 bands", () => {
 
 describe("GAD-7 bands", () => {
   const cases: Array<[number, string]> = [
-    [0, "Minimal anxiety"],
-    [4, "Minimal anxiety"],
-    [5, "Mild anxiety"],
-    [9, "Mild anxiety"],
-    [10, "Moderate anxiety"],
-    [14, "Moderate anxiety"],
-    [15, "Severe anxiety"],
-    [21, "Severe anxiety"],
+    [0, "minimal"],
+    [4, "minimal"],
+    [5, "mild"],
+    [9, "mild"],
+    [10, "moderate"],
+    [14, "moderate"],
+    [15, "severe"],
+    [21, "severe"],
   ];
   it.each(cases)("total %i is %s", (total, severity) => {
     const r = scoreAssessment("gad7", answersSumming(7, total));

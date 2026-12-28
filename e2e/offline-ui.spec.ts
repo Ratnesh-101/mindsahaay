@@ -1,7 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import { test, expect, gotoRoute, SOS_NAME } from "./helpers";
 
-test.describe("offline UI (demo mode)", () => {
+test.describe("offline UI", () => {
   test("banner and helplines appear offline and disappear when back online", async ({ page, context }) => {
     await gotoRoute(page, "/dashboard");
     await expect(page.getByTestId("offline-banner")).toHaveCount(0);
@@ -41,8 +41,11 @@ test.describe("offline UI (demo mode)", () => {
     expect(results.violations.filter((v) => v.impact === "serious" || v.impact === "critical")).toEqual([]);
   });
 
-  test("crisis page shows the verified date, and an offline note when offline", async ({ page, context }) => {
-    await gotoRoute(page, "/crisis");
+  test("crisis page shows the verified date, and an offline note when offline (signed out)", async ({
+    page,
+    context,
+  }) => {
+    await gotoRoute(page, "/crisis", { authenticated: false });
     await expect(page.getByTestId("helplines-verified")).toContainText(/Helpline numbers last verified .*2026/);
     await expect(page.getByTestId("crisis-offline-note")).toHaveCount(0);
     await context.setOffline(true);

@@ -133,7 +133,10 @@ export function requireApiKey(scriptName: string): string {
 export function estimateTokens(text: string): number {
   let ascii = 0;
   let other = 0;
-  for (const ch of text) (ch.codePointAt(0) as number) < 128 ? ascii++ : other++;
+  for (const ch of text) {
+    if ((ch.codePointAt(0) as number) < 128) ascii++;
+    else other++;
+  }
   return Math.ceil(ascii / 3.5 + other / 1.3);
 }
 

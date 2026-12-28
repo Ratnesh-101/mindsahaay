@@ -9,7 +9,6 @@ import {
   type ConsentPurpose,
   DEFAULT_POLICY_VERSION,
 } from "../../shared/lib/api/consents";
-import { isDemoModeActive } from "../auth/demoMode";
 import "./i18n";
 import { CONTENT_NS } from "../journal/registerBundle";
 
@@ -53,60 +52,8 @@ export default function ConsentLedger() {
   const { t: tc } = useTranslation(CONTENT_NS);
   const [toggleNotice, setToggleNotice] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
 
-  // Local fallback state for demo mode
-  const [demoActiveConsents, setDemoActiveConsents] = useState<Record<ConsentPurpose, boolean>>(() => {
-    const stored = localStorage.getItem("mindsahaay_demo_consents");
-    if (stored) {
-      try {
-        const parsed = JSON.parse(stored);
-        return {
-          data_processing: Boolean(parsed.data_processing ?? true),
-          crisis_intervention: Boolean(parsed.crisis_intervention ?? true),
-          counsellor_sharing: Boolean(parsed.counsellor_sharing ?? false),
-          analytics: Boolean(parsed.analytics ?? false),
-          peer_support: Boolean(parsed.peer_support ?? true),
-          research: Boolean(parsed.research ?? false),
-        };
-      } catch {
-        // fallback
-      }
-    }
-    return {
-      data_processing: true,
-      crisis_intervention: true,
-      counsellor_sharing: false,
-      analytics: false,
-      peer_support: true,
-      research: false,
-    };
-  });
-
-  const [demoAuditEvents, setDemoAuditEvents] = useState<
-    Array<{ id: string; purpose: ConsentPurpose; consented: boolean; policy_version: string; granted_at: string }>
-  >([]);
-
-  const isDemo = isDemoModeActive();
-
   const handleToggle = async (purpose: ConsentPurpose, isCurrentlyActive: boolean) => {
     setToggleNotice(null);
-    if (isDemo) {
-      const nextConsented = !isCurrentlyActive;
-      const updated = { ...demoActiveConsents, [purpose]: nextConsented };
-      setDemoActiveConsents(updated);
-      localStorage.setItem("mindsahaay_demo_consents", JSON.stringify(updated));
-
-      setDemoAuditEvents((prev) => [
-        {
-          id: `demo-event-${Date.now()}`,
-          purpose,
-          consented: nextConsented,
-          policy_version: DEFAULT_POLICY_VERSION,
-          granted_at: new Date().toISOString(),
-        },
-        ...prev,
-      ]);
-      return;
-    }
 
     // The change is real only once the ledger row was written: mutateAsync throws otherwise, and the
     // toggle then stays as it was while the student is told so.
@@ -124,10 +71,10 @@ export default function ConsentLedger() {
     }
   };
 
-  // Real accounts only ever show what the ledger says. Until it has loaded, or if it cannot be read,
+  // Show only what the ledger says. Until it has loaded, or if it cannot be read,
   // no toggle is shown at all, so default values can never pass for the student's real choices.
-  const effectiveConsents: Record<ConsentPurpose, boolean> | undefined = isDemo ? demoActiveConsents : activeConsents;
-  const effectiveLedger = isDemo ? demoAuditEvents : (ledger ?? []);
+  const effectiveConsents: Record<ConsentPurpose, boolean> | undefined = activeConsents;
+  const effectiveLedger = ledger ?? [];
   const isUpdating = grantMutation.isPending || revokeMutation.isPending;
 
   return (
@@ -180,7 +127,7 @@ export default function ConsentLedger() {
           {isUpdating && <span className="saved-label">Updating ledger…</span>}
         </div>
 
-        {!isDemo && loadingActive ? (
+        {loadingActive ? (
           <p className="muted" role="status">Loading consent ledger status…</p>
         ) : !effectiveConsents ? (
           <div role="alert" data-testid="consent-load-error">
@@ -257,9 +204,9 @@ export default function ConsentLedger() {
           </div>
         </div>
 
-        {loadingLedger && !isDemo ? (
+        {loadingLedger ? (
           <p className="muted" role="status">Loading audit entries…</p>
-        ) : !isDemo && ledgerFailed ? (
+        ) : ledgerFailed ? (
           <p role="alert" style={{ color: "var(--danger)", fontWeight: 600 }}>{tc("consentPage.ledgerError")}</p>
         ) : (
           <div

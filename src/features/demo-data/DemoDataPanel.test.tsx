@@ -4,7 +4,6 @@ import { render, screen, fireEvent, waitFor, within } from "@testing-library/rea
 import i18n from "i18next";
 import DemoDataPanel from "./DemoDataPanel";
 import { useDemoDataStatus } from "./useDemoDataStatus";
-import * as DemoModule from "../auth/demoMode";
 import { makeBackend, makeFakeSupabase, makeQueryClient, Providers, type FakeBackend } from "./testSupport";
 
 const state = vi.hoisted(() => ({ fake: null as unknown }));
@@ -36,7 +35,6 @@ beforeEach(async () => {
   vi.restoreAllMocks();
   backend = makeBackend();
   state.fake = makeFakeSupabase(backend);
-  vi.spyOn(DemoModule, "isDemoModeActive").mockReturnValue(false);
   await i18n.changeLanguage("en");
 });
 
@@ -207,19 +205,6 @@ describe("DemoDataPanel", { timeout: 30000 }, () => {
     backend.statusError = false;
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(await screen.findByRole("button", { name: /load demo data/i })).toBeInTheDocument();
-  });
-
-  it("does not call the backend in the offline preview and offers no buttons", async () => {
-    vi.spyOn(DemoModule, "isDemoModeActive").mockReturnValue(true);
-    const getSession = vi.spyOn(
-      (state.fake as ReturnType<typeof makeFakeSupabase>).auth,
-      "getSession",
-    );
-    renderPanel();
-    expect(await screen.findByText("This preview already uses sample data")).toBeInTheDocument();
-    expect(screen.queryByRole("button")).toBeNull();
-    expect(getSession).not.toHaveBeenCalled();
-    expect(backend.rpcCalls).toEqual([]);
   });
 
   it("renders Hindi strings when the language is Hindi", async () => {

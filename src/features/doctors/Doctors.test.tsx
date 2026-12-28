@@ -12,7 +12,7 @@ import Doctors from "./Doctors";
 import VideoSessionModal from "../modals/VideoSessionModal";
 import BookingConfirmationModal from "../modals/BookingConfirmationModal";
 import { ApiError } from "../../shared/lib/api/errors";
-import { buildDailyEmbedUrl, canCancel, cancelAppointment, toHostAppointment } from "./api";
+import { buildDailyEmbedUrl, canCancel, cancelAppointment, fetchMyAppointments, toHostAppointment } from "./api";
 
 const mockCall = vi.mocked(callFunction);
 
@@ -174,6 +174,31 @@ describe("booking helpers", () => {
       "Dr. A",
     );
     expect(host).toMatchObject({ id: "a", doctorId: "c", doctorName: "Dr. A", meetingUrl: undefined });
+  });
+
+  it("reads counsellor name and specialization from fetchMyAppointments join", async () => {
+    resetFake({
+      appointments: [
+        {
+          id: "a-joined",
+          student_id: "user-1",
+          counsellor_id: "c-1",
+          slot_id: "s-1",
+          scheduled_at: inDays(2, 14),
+          status: "confirmed",
+          meeting_url: "https://meet.example/joined",
+          notes: "",
+          counsellors: {
+            specializations: ["Exam stress", "Sleep"],
+            profiles: { alias: "Dr. Meera Nair" },
+          },
+        },
+      ],
+    });
+    const list = await fetchMyAppointments();
+    expect(list).toHaveLength(1);
+    expect(list[0].counsellorName).toBe("Dr. Meera Nair");
+    expect(list[0].counsellorTitle).toBe("Exam stress, Sleep");
   });
 });
 

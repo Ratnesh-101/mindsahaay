@@ -4,7 +4,6 @@ import { render, screen } from "@testing-library/react";
 import { MemoryRouter, Routes, Route } from "react-router";
 import ProtectedRoute from "./ProtectedRoute";
 import * as AuthModule from "../../app/providers/AuthProvider";
-import * as DemoModule from "./demoMode";
 import type { User } from "@supabase/supabase-js";
 
 describe("ProtectedRoute Guard", () => {
@@ -19,6 +18,7 @@ describe("ProtectedRoute Guard", () => {
       session: null,
       profile: null,
       role: null,
+      isDemoUser: false,
       loading: false,
       error: null,
       signInWithEmail: vi.fn(),
@@ -26,7 +26,6 @@ describe("ProtectedRoute Guard", () => {
       signOut: vi.fn(),
       refreshProfile: vi.fn(),
     });
-    vi.spyOn(DemoModule, "isDemoModeActive").mockReturnValue(false);
 
     render(
       <MemoryRouter initialEntries={["/dashboard"]}>
@@ -49,12 +48,13 @@ describe("ProtectedRoute Guard", () => {
   });
 
   it("allows authenticated student to access protected route", () => {
-    const mockUser = { id: "user-1", email: "student@du.ac.in" } as User;
+    const mockUser = { id: "user-1", email: "student@university.ac.in", is_anonymous: false } as User;
     vi.spyOn(AuthModule, "useAuth").mockReturnValue({
       user: mockUser,
       session: { access_token: "tok", refresh_token: "ref", expires_in: 3600, token_type: "bearer", user: mockUser },
-      profile: { id: "user-1", role: "student", alias: "Aarav", locale: "en" },
+      profile: { id: "user-1", role: "student", alias: "Student", locale: "en" },
       role: "student",
+      isDemoUser: false,
       loading: false,
       error: null,
       signInWithEmail: vi.fn(),
@@ -62,7 +62,6 @@ describe("ProtectedRoute Guard", () => {
       signOut: vi.fn(),
       refreshProfile: vi.fn(),
     });
-    vi.spyOn(DemoModule, "isDemoModeActive").mockReturnValue(false);
 
     render(
       <MemoryRouter initialEntries={["/dashboard"]}>
@@ -82,13 +81,14 @@ describe("ProtectedRoute Guard", () => {
     expect(screen.getByText("Private Dashboard Screen")).toBeInTheDocument();
   });
 
-  it("blocks student role from accessing counsellor-only route with 403 message", () => {
-    const mockUser = { id: "user-1", email: "student@du.ac.in" } as User;
+  it("blocks student and anonymous demo accounts from accessing counsellor-only route with 403 message", () => {
+    const mockUser = { id: "user-1", is_anonymous: true } as User;
     vi.spyOn(AuthModule, "useAuth").mockReturnValue({
       user: mockUser,
       session: { access_token: "tok", refresh_token: "ref", expires_in: 3600, token_type: "bearer", user: mockUser },
-      profile: { id: "user-1", role: "student", alias: "Aarav", locale: "en" },
+      profile: { id: "user-1", role: "student", alias: "Guest", locale: "en", is_anonymous: true },
       role: "student",
+      isDemoUser: true,
       loading: false,
       error: null,
       signInWithEmail: vi.fn(),
@@ -96,7 +96,6 @@ describe("ProtectedRoute Guard", () => {
       signOut: vi.fn(),
       refreshProfile: vi.fn(),
     });
-    vi.spyOn(DemoModule, "isDemoModeActive").mockReturnValue(false);
 
     render(
       <MemoryRouter initialEntries={["/counsellor"]}>
@@ -120,12 +119,13 @@ describe("ProtectedRoute Guard", () => {
   });
 
   it("permits counsellor role to access counsellor-guarded route", () => {
-    const mockCounsellor = { id: "couns-1", email: "ananya@du.ac.in" } as User;
+    const mockCounsellor = { id: "couns-1", email: "counsellor@university.ac.in" } as User;
     vi.spyOn(AuthModule, "useAuth").mockReturnValue({
       user: mockCounsellor,
       session: { access_token: "tok", refresh_token: "ref", expires_in: 3600, token_type: "bearer", user: mockCounsellor },
-      profile: { id: "couns-1", role: "counsellor", alias: "Dr. Ananya", locale: "en" },
+      profile: { id: "couns-1", role: "counsellor", alias: "Counsellor", locale: "en" },
       role: "counsellor",
+      isDemoUser: false,
       loading: false,
       error: null,
       signInWithEmail: vi.fn(),
@@ -133,7 +133,6 @@ describe("ProtectedRoute Guard", () => {
       signOut: vi.fn(),
       refreshProfile: vi.fn(),
     });
-    vi.spyOn(DemoModule, "isDemoModeActive").mockReturnValue(false);
 
     render(
       <MemoryRouter initialEntries={["/counsellor"]}>
@@ -153,12 +152,14 @@ describe("ProtectedRoute Guard", () => {
     expect(screen.getByText("Counsellor Portal Queue")).toBeInTheDocument();
   });
 
-  it("allows access in Demo Mode even without live Supabase session", () => {
+  it("allows an anonymous demo user with Supabase session to access student routes", () => {
+    const anonUser = { id: "anon-1", is_anonymous: true } as User;
     vi.spyOn(AuthModule, "useAuth").mockReturnValue({
-      user: null,
-      session: null,
-      profile: null,
-      role: null,
+      user: anonUser,
+      session: { access_token: "tok", refresh_token: "ref", expires_in: 3600, token_type: "bearer", user: anonUser },
+      profile: { id: "anon-1", role: "student", alias: "Guest", locale: "en", is_anonymous: true },
+      role: "student",
+      isDemoUser: true,
       loading: false,
       error: null,
       signInWithEmail: vi.fn(),
@@ -166,8 +167,6 @@ describe("ProtectedRoute Guard", () => {
       signOut: vi.fn(),
       refreshProfile: vi.fn(),
     });
-    vi.spyOn(DemoModule, "isDemoModeActive").mockReturnValue(true);
-    vi.spyOn(DemoModule, "getDemoRole").mockReturnValue("student");
 
     render(
       <MemoryRouter initialEntries={["/dashboard"]}>
@@ -176,7 +175,7 @@ describe("ProtectedRoute Guard", () => {
             path="/dashboard"
             element={
               <ProtectedRoute>
-                <div>Offline Demo Dashboard</div>
+                <div>Backend Demo Dashboard</div>
               </ProtectedRoute>
             }
           />
@@ -184,6 +183,6 @@ describe("ProtectedRoute Guard", () => {
       </MemoryRouter>
     );
 
-    expect(screen.getByText("Offline Demo Dashboard")).toBeInTheDocument();
+    expect(screen.getByText("Backend Demo Dashboard")).toBeInTheDocument();
   });
 });

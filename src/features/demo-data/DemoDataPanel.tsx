@@ -3,7 +3,6 @@ import { useTranslation } from "react-i18next";
 import Icon from "../../shared/ui/Icon";
 import Modal from "../../shared/ui/Modal";
 import { AuthRequiredError } from "../../shared/lib/api/errors";
-import { isDemoModeActive } from "../auth/demoMode";
 import { DemoDataUnavailableError, useClearDemoData, useDemoDataCounts, useLoadDemoData } from "./api";
 import { DEMO_DATA_NS } from "./i18n";
 
@@ -21,7 +20,6 @@ const BUTTON_STYLE: React.CSSProperties = { minHeight: 44, minWidth: 44 };
  */
 export default function DemoDataPanel({ variant = "card" }: DemoDataPanelProps) {
   const { t } = useTranslation(DEMO_DATA_NS);
-  const previewActive = isDemoModeActive();
 
   const counts = useDemoDataCounts();
   const loadMutation = useLoadDemoData();
@@ -67,14 +65,7 @@ export default function DemoDataPanel({ variant = "card" }: DemoDataPanelProps) 
   const Heading = "h3";
   const headingId = `demo-data-heading-${variant}`;
 
-  const body = previewActive ? (
-    <div data-testid="demo-data-preview">
-      <p style={{ fontWeight: 700, margin: "0 0 4px" }}>{t("previewTitle")}</p>
-      <p className="muted" style={{ fontSize: 13, lineHeight: 1.5, margin: 0 }}>
-        {t("previewBody")}
-      </p>
-    </div>
-  ) : counts.isLoading ? (
+  const body = counts.isLoading ? (
     <p className="muted" role="status" style={{ margin: 0 }}>
       {t("checking")}
     </p>

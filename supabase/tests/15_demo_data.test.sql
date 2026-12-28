@@ -72,7 +72,7 @@ BEGIN
     7,
     ARRAY['Calm'],
     false,
-    now() - interval '10 days'
+    date_trunc('month', now()) + interval '1 hour'
   );
 
   INSERT INTO public.assessments (id, student_id, instrument, answers, total, severity, item9_flag, is_demo, completed_at)
@@ -85,7 +85,7 @@ BEGIN
     'Mild',
     false,
     false,
-    now() - interval '10 days'
+    date_trunc('month', now()) + interval '1 hour'
   );
 
   -- Insert REAL health records for Student B (is_demo = false)
@@ -97,7 +97,7 @@ BEGIN
     6,
     ARRAY['Focused'],
     false,
-    now() - interval '8 days'
+    date_trunc('month', now()) + interval '1 hour'
   );
 
   INSERT INTO public.assessments (id, student_id, instrument, answers, total, severity, item9_flag, is_demo, completed_at)
@@ -110,7 +110,7 @@ BEGIN
     'Normal',
     false,
     false,
-    now() - interval '8 days'
+    date_trunc('month', now()) + interval '1 hour'
   );
 END $$;
 
@@ -354,7 +354,7 @@ BEGIN
       'Mild',
       false,
       false,
-      now() - interval '5 days'
+      date_trunc('month', now()) + interval '1 hour'
     );
   END LOOP;
 END $$;
@@ -389,7 +389,7 @@ BEGIN
     'Mild',
     false,
     false,
-    now() - interval '5 days'
+    date_trunc('month', now()) + interval '1 hour'
   );
 END $$;
 

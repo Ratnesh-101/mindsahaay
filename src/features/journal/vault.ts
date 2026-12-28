@@ -10,7 +10,6 @@ import {
   validateRecoveryCode,
   JournalCryptoError,
 } from "../../domain/crypto/journalCrypto";
-import { isDemoModeActive } from "../auth/demoMode";
 import { clearChatKeys } from "../chat/chatCrypto";
 import { migrateSensitiveStorage } from "../../shared/lib/storage/secureStore";
 
@@ -42,7 +41,6 @@ const metaSchema = z.object({
 export type VaultMeta = z.infer<typeof metaSchema>;
 
 let currentPassphrase: string | null = null;
-let demoVaultMeta: VaultMeta | null = null;
 const listeners = new Set<() => void>();
 
 function emit(): void {
@@ -67,7 +65,6 @@ export function lockVault(): void {
 export function clearVaultState(): void {
   currentPassphrase = null;
   clearChatKeys();
-  demoVaultMeta = null;
   emit();
 }
 
@@ -84,19 +81,6 @@ export { generateRecoveryCode, validateRecoveryCode };
 
 /** Reads the vault metadata from the signed-in user's auth profile. Returns null if no vault exists yet. */
 export async function readVaultMeta(): Promise<VaultMeta | null> {
-  if (isDemoModeActive()) {
-    try {
-      const stored = typeof sessionStorage !== "undefined" ? sessionStorage.getItem("mindsahaay_demo_vault_meta") : null;
-      if (stored) {
-        const parsed = metaSchema.safeParse(JSON.parse(stored));
-        if (parsed.success) return parsed.data;
-      }
-    } catch {
-      // ignore
-    }
-    return demoVaultMeta;
-  }
-
   const { user } = await getAuthenticatedSession();
   let metadata: Record<string, unknown> | undefined = user.user_metadata;
   try {
@@ -121,25 +105,6 @@ export async function createVault(passphrase: string, recoveryCode: string): Pro
   const check = await encryptJournal(VAULT_SENTINEL, passphrase);
   const recovery = await encryptJournal(passphrase, normaliseRecoveryCode(recoveryCode));
   const newMeta: VaultMeta = { v: 1, check, recovery };
-
-  if (isDemoModeActive()) {
-    demoVaultMeta = newMeta;
-    try {
-      if (typeof sessionStorage !== "undefined") {
-        sessionStorage.setItem("mindsahaay_demo_vault_meta", JSON.stringify(newMeta));
-      }
-    } catch {
-      // ignore
-    }
-    try {
-      await migrateSensitiveStorage(passphrase);
-    } catch {
-      // ignore
-    }
-    currentPassphrase = passphrase;
-    emit();
-    return;
-  }
 
   await getAuthenticatedSession();
   const { error } = await supabase.auth.updateUser({ data: { journal_vault: newMeta } });

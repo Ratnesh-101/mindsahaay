@@ -1,21 +1,21 @@
 import React, { useEffect, useRef, useState } from "react";
-import { isDemoModeActive, getDemoRole, setDemoRole, setDemoMode } from "../../features/auth/demoMode";
-import type { UserRole } from "../providers/AuthProvider";
+import { useTranslation } from "react-i18next";
+import { UNSAFE_NavigationContext, useInRouterContext } from "react-router";
+import { useContext } from "react";
+import { isAnonymousSession, useOptionalAuth } from "../providers/AuthProvider";
+import { clearDemoData } from "../../features/demo-data";
+import { clearAllLocalUserData } from "../../shared/lib/storage/secureStore";
 
 export default function DemoBanner() {
-  const [active, setActive] = useState<boolean>(() => isDemoModeActive());
-  const [role, setRole] = useState<UserRole>(() => getDemoRole());
+  const auth = useOptionalAuth();
+  const active = isAnonymousSession(auth);
+  const { i18n } = useTranslation();
+  const inRouter = useInRouterContext();
+  const navContext = useContext(UNSAFE_NavigationContext);
+  const isHindi = (i18n.language || "en").startsWith("hi");
 
-  useEffect(() => {
-    const handleUpdate = () => {
-      setActive(isDemoModeActive());
-      setRole(getDemoRole());
-    };
-    window.addEventListener("mindsahaay-demo-change", handleUpdate);
-    return () => {
-      window.removeEventListener("mindsahaay-demo-change", handleUpdate);
-    };
-  }, []);
+  const [exiting, setExiting] = useState(false);
+  const exitingRef = useRef(false);
 
   // Publish the banner height as --demo-banner-h so the fixed sidebar and sticky header sit
   // below it instead of underneath it. Removed again when the banner is not shown.
@@ -41,12 +41,38 @@ export default function DemoBanner() {
 
   if (!active) return null;
 
+  const handleExitDemo = async () => {
+    if (exitingRef.current) return;
+    exitingRef.current = true;
+    setExiting(true);
+    const userId = auth?.user?.id;
+    try {
+      await clearDemoData();
+    } catch {
+      // Proceed with sign-out and local cleanup even if server RPC is unreachable.
+    }
+    try {
+      await auth?.signOut();
+    } catch {
+      // Ensure local storage cleanup still runs.
+    }
+    await clearAllLocalUserData({ discardOutbox: true, userId });
+    exitingRef.current = false;
+    setExiting(false);
+    if (inRouter && navContext?.navigator) {
+      navContext.navigator.replace("/login");
+    } else if (typeof window !== "undefined") {
+      window.location.replace("/login");
+    }
+  };
+
   return (
     <aside
       ref={barRef}
       className="demo-banner-bar"
       role="region"
-      aria-label="Demo mode notification and role switcher"
+      aria-label={isHindi ? "डेमो खाता सूचना" : "Demo account notification"}
+      data-testid="demo-account-banner"
       style={{
         background: "oklch(0.92 0.08 85)",
         color: "oklch(0.25 0.08 70)",
@@ -67,57 +93,36 @@ export default function DemoBanner() {
       }}
     >
       <div style={{ display: "flex", alignItems: "center", gap: "8px", minHeight: "24px" }}>
-        <span aria-hidden="true" style={{ fontSize: "16px" }}>⚠️</span>
-        <strong>DEMO MODE ACTIVE</strong>
-        <span>· Running offline with mock data (backend disconnected)</span>
+        <strong>
+          {isHindi ? "डेमो खाता। केवल नमूना डेटा।" : "Demo account. Sample data only."}
+        </strong>
       </div>
 
-      <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
-        <label htmlFor="demo-role-select" style={{ fontWeight: 600 }}>
-          Preview Role:
-        </label>
-        <select
-          id="demo-role-select"
-          value={role}
-          onChange={(e) => setDemoRole(e.target.value as UserRole)}
-          aria-label="Switch preview role in demo mode"
-          style={{
-            padding: "4px 8px",
-            borderRadius: "6px",
-            border: "1px solid oklch(0.75 0.08 70)",
-            background: "#fff",
-            color: "#000",
-            fontWeight: 600,
-            fontSize: "12px",
-          }}
-        >
-          <option value="student">Student (Aarav Singh)</option>
-          <option value="counsellor">Counsellor (Dr. Ananya Sharma)</option>
-          <option value="moderator">Moderator (Rohan Verma)</option>
-          <option value="institution_admin">Dean of Student Welfare</option>
-        </select>
-
-        <button
-          type="button"
-          onClick={() => {
-            setDemoMode(false);
-            window.location.href = "/login";
-          }}
-          aria-label="Exit demo mode and go to live login"
-          style={{
-            padding: "4px 10px",
-            borderRadius: "6px",
-            border: "1px solid oklch(0.7 0.1 70)",
-            background: "transparent",
-            color: "inherit",
-            cursor: "pointer",
-            fontWeight: 700,
-            fontSize: "12px",
-          }}
-        >
-          Exit Demo
-        </button>
-      </div>
+      <button
+        type="button"
+        disabled={exiting}
+        aria-busy={exiting}
+        onClick={() => void handleExitDemo()}
+        style={{
+          padding: "6px 12px",
+          minHeight: "32px",
+          borderRadius: "6px",
+          border: "1px solid oklch(0.7 0.1 70)",
+          background: "transparent",
+          color: "inherit",
+          cursor: exiting ? "wait" : "pointer",
+          fontWeight: 700,
+          fontSize: "12px",
+        }}
+      >
+        {exiting
+          ? isHindi
+            ? "बाहर निकल रहे हैं…"
+            : "Exiting demo…"
+          : isHindi
+            ? "डेमो से बाहर निकलें"
+            : "Exit demo"}
+      </button>
     </aside>
   );
 }

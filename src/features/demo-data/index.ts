@@ -15,3 +15,4 @@
 export { default as DemoDataPanel } from "./DemoDataPanel";
 export { useDemoDataStatus } from "./useDemoDataStatus";
 export { DemoBadge, DemoDataNotice } from "./DemoBadge";
+export { loadDemoData, clearDemoData } from "./api";

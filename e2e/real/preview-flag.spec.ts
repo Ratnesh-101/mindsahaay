@@ -1,101 +1,186 @@
-import { test, expect } from "./helpers";
+import { test, expect, adminSql, lit, API, ANON_KEY, FUNCTIONS_SLUG } from "./helpers";
 
 /**
- * Where the "offline preview" flag lives. It belongs to one browser tab session (sessionStorage), is
- * never written to localStorage, does not leak into a new browser context, and an old localStorage
- * flag from earlier builds is removed and ignored.
- *
- * This runs in the real-backend project because the default chromium project is served with
- * VITE_DEMO_MODE=true, which forces the preview on and would make "not in preview" untestable.
- * The real project is served with VITE_DEMO_MODE=false. It does not need the backend itself.
+ * One-click backend Demo ("Demo" button on /login):
+ * - Signs in anonymously (Supabase `is_anonymous: true`), calls `load_demo_data()`, and shows the
+ *   persistent "Demo account. Sample data only." banner.
+ * - Displays the database-backed demo moods and screenings (never fabricated client-side data).
+ * - Does not leak into a fresh browser context.
+ * - Surfaces clear UI (and backend 403) refusals for community posting, booking, and AI chat.
+ * - "Exit demo" clears demo rows from the database, signs out, and returns to /login.
  */
 
-const MODE_KEY = "mindsahaay_demo_mode";
-const ROLE_KEY = "mindsahaay_demo_role";
-const BANNER = "DEMO MODE ACTIVE";
+const createdAnonIds: string[] = [];
 
-test("the preview button sets a session flag only, and a new browser context does not start in preview", async ({ browser, baseURL }) => {
+function cleanupAnon(id: string) {
+  if (!id) return;
+  adminSql(`delete from auth.users where id = ${lit(id)};`);
+}
+
+test.afterAll(() => {
+  for (const id of createdAnonIds.splice(0)) {
+    try {
+      cleanupAnon(id);
+    } catch {
+      /* best effort */
+    }
+  }
+});
+
+function readSessionFromStorage(page: import("@playwright/test").Page) {
+  return page.evaluate(() => {
+    const key = Object.keys(localStorage).find((k) => /^sb-.*-auth-token$/.test(k));
+    if (!key) return null;
+    const raw = localStorage.getItem(key);
+    if (!raw) return null;
+    return JSON.parse(raw) as {
+      access_token?: string;
+      user?: { id?: string; is_anonymous?: boolean };
+    };
+  });
+}
+
+test("Demo button signs in anonymously, loads DB demo data, enforces refusals, isolates contexts, and Exit demo cleans up", async ({
+  browser,
+  baseURL,
+}) => {
   const context = await browser.newContext({ baseURL });
+  let anonId = "";
+
   try {
     const page = await context.newPage();
     await page.goto("/login", { waitUntil: "networkidle" });
-    // Control: signed out and not in preview, the login page is shown and there is no preview banner.
-    await expect(page.getByRole("button", { name: "Offline preview (sample data, no account)" })).toBeVisible();
-    expect(await page.evaluate(([m]) => sessionStorage.getItem(m), [MODE_KEY])).toBeNull();
+    await expect(page.getByRole("button", { name: /^Demo$/ })).toBeVisible();
+    await expect(page.getByTestId("demo-account-banner")).toHaveCount(0);
 
-    await page.getByRole("button", { name: "Offline preview (sample data, no account)" }).click();
-    await page.waitForURL(/\/dashboard/, { timeout: 15_000 });
-    await expect(page.getByText(BANNER)).toBeVisible({ timeout: 15_000 });
+    // 1. Click "Demo" -> anonymous sign-in + load_demo_data() -> /dashboard.
+    await page.getByRole("button", { name: /^Demo$/ }).click();
+    await page.waitForURL(/\/dashboard$/, { timeout: 30_000 });
+    await expect(page.getByTestId("demo-account-banner")).toContainText("Demo account. Sample data only.", {
+      timeout: 15_000,
+    });
 
-    const storage = await page.evaluate(
-      ([m, r]) => ({
-        sessionMode: sessionStorage.getItem(m),
-        sessionRole: sessionStorage.getItem(r),
-        localMode: localStorage.getItem(m),
-        localRole: localStorage.getItem(r),
-        localKeys: Object.keys(localStorage).filter((k) => /demo/i.test(k) && /(mode|role)$/.test(k)),
-      }),
-      [MODE_KEY, ROLE_KEY],
-    );
-    expect(storage.sessionMode).toBe("true");
-    expect(storage.sessionRole, "the button picks the student preview").toBe("student");
-    expect(storage.localMode, "the flag is not in localStorage").toBeNull();
-    expect(storage.localRole, "the role is not in localStorage").toBeNull();
-    expect(storage.localKeys).toEqual([]);
+    const session = await readSessionFromStorage(page);
+    expect(session?.access_token).toBeTruthy();
+    expect(session?.user?.is_anonymous).toBe(true);
+    anonId = session?.user?.id || "";
+    expect(anonId).not.toBe("");
+    createdAnonIds.push(anonId);
+    const token = session!.access_token!;
 
-    // A reload in the same tab keeps the preview (sessionStorage survives it).
+    // Verify DB identity & loaded demo rows.
+    expect(adminSql(`select is_anonymous from auth.users where id=${lit(anonId)}`)).toBe("t");
+    expect(adminSql(`select is_anonymous from public.profiles where id=${lit(anonId)}`)).toBe("t");
+    expect(adminSql(`select role from public.profiles where id=${lit(anonId)}`)).toBe("student");
+    expect(adminSql(`select count(*) from public.mood_entries where student_id=${lit(anonId)} and is_demo`)).toBe("26");
+    expect(adminSql(`select count(*) from public.assessments where student_id=${lit(anonId)} and is_demo`)).toBe("3");
+
+    // 2. Demo moods and screenings appear in the UI from the database.
+    await expect(page.getByTestId("dashboard-empty-state")).toHaveCount(0);
+    await expect(page.getByText(/Includes demo data/i).first()).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByText(/26 Mood check-ins saved/i)).toBeVisible();
+    await expect(page.getByText(/(PHQ9|GAD7|PHQ4) Screening/i).first()).toBeVisible();
+
+    await page.goto("/insights", { waitUntil: "networkidle" });
+    await expect(page.getByText("Includes demo data").first()).toBeVisible();
+
+    await page.goto("/mood", { waitUntil: "networkidle" });
+    await page.getByText("View accessible data table alternative").click();
+    await expect(page.getByTestId("demo-badge").first()).toHaveText("Demo");
+
+    await page.goto("/assessment", { waitUntil: "networkidle" });
+    await expect(page.getByText("Your Past Screenings")).toBeVisible();
+    await expect(page.getByText(/(PHQ9|GAD7|PHQ4) · Score/i).first()).toBeVisible();
+
+    // Reload keeps the anonymous demo session.
     await page.reload({ waitUntil: "networkidle" });
-    await expect(page.getByText(BANNER)).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByTestId("demo-account-banner")).toBeVisible({ timeout: 15_000 });
 
-    // A brand-new browser context shares neither sessionStorage nor localStorage: no preview.
+    // 3. A brand-new browser context is NOT in demo.
     const fresh = await browser.newContext({ baseURL });
     try {
       const freshPage = await fresh.newPage();
       await freshPage.goto("/dashboard", { waitUntil: "networkidle" });
       await expect(freshPage).toHaveURL(/\/login/, { timeout: 15_000 });
-      await expect(freshPage.getByText(BANNER)).toHaveCount(0);
-      const freshStorage = await freshPage.evaluate(
-        ([m, r]) => [sessionStorage.getItem(m), sessionStorage.getItem(r), localStorage.getItem(m), localStorage.getItem(r)],
-        [MODE_KEY, ROLE_KEY],
-      );
-      expect(freshStorage).toEqual([null, null, null, null]);
+      await expect(freshPage.getByTestId("demo-account-banner")).toHaveCount(0);
     } finally {
       await fresh.close();
     }
+
+    // 4. Demo user is refused in the UI (with explicit reasons) and at the backend when trying to
+    // use AI chat, book an appointment, or post in community circles.
+    await page.goto("/chat", { waitUntil: "networkidle" });
+    await expect(page.getByTestId("chat-demo-disabled")).toBeVisible();
+    await expect(page.getByLabel("Message for MindMate")).toBeDisabled();
+    await expect(page.getByRole("button", { name: "Send message" })).toBeDisabled();
+    const chatRes = await fetch(`${API}/functions/v1/${FUNCTIONS_SLUG}/chat/stream`, {
+      method: "POST",
+      headers: { apikey: ANON_KEY, Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ message: "hello" }),
+    });
+    expect(chatRes.status).toBe(403);
+    expect(((await chatRes.json()) as { code?: string }).code).toBe("DEMO_ACCOUNT_RESTRICTED");
+
+    await page.goto("/doctors", { waitUntil: "networkidle" });
+    await expect(page.getByTestId("doctors-demo-disabled")).toBeVisible();
+    await expect(page.getByRole("button", { name: /Book appointment/i })).toBeDisabled();
+    await expect(page.locator("#booking-notes")).toBeDisabled();
+    const bookRes = await fetch(`${API}/functions/v1/${FUNCTIONS_SLUG}/appointments`, {
+      method: "POST",
+      headers: { apikey: ANON_KEY, Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ counsellorId: "30000000-0000-0000-0000-000000000001" }),
+    });
+    expect(bookRes.status).toBe(403);
+    expect(((await bookRes.json()) as { code?: string }).code).toBe("DEMO_ACCOUNT_RESTRICTED");
+
+    await page.goto("/stories", { waitUntil: "networkidle" });
+    await page.getByRole("tab", { name: "Campus Peer Circles" }).click();
+    await expect(page.getByTestId("community-demo-disabled").first()).toBeVisible();
+    await expect(page.getByRole("button", { name: /Join circle/i }).first()).toBeDisabled();
+    const openCircleBtn = page.getByRole("button", { name: /^Open /i }).first();
+    if ((await openCircleBtn.count()) > 0) {
+      await openCircleBtn.click();
+      await expect(page.getByText(/Posting and reporting in circles are disabled in demo accounts/i)).toBeVisible();
+    }
+    const modRes = await fetch(`${API}/functions/v1/${FUNCTIONS_SLUG}/moderation/classify`, {
+      method: "POST",
+      headers: { apikey: ANON_KEY, Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ title: "Test", content: "Hello", circleId: "60000000-0000-0000-0000-000000000001" }),
+    });
+    expect(modRes.status).toBe(403);
+    expect(((await modRes.json()) as { code?: string }).code).toBe("DEMO_ACCOUNT_RESTRICTED");
+
+    // 5. "Exit demo" clears demo rows from the database, signs out, and returns to /login.
+    await page.getByRole("button", { name: "Exit demo" }).click();
+    await page.waitForURL(/\/login$/, { timeout: 20_000 });
+    await expect(page.getByTestId("demo-account-banner")).toHaveCount(0);
+    expect(await readSessionFromStorage(page)).toBeNull();
+    await expect
+      .poll(() => Number(adminSql(`select count(*) from public.mood_entries where student_id=${lit(anonId)}`)))
+      .toBe(0);
+    await expect
+      .poll(() => Number(adminSql(`select count(*) from public.assessments where student_id=${lit(anonId)}`)))
+      .toBe(0);
+
+    await page.goto("/dashboard", { waitUntil: "networkidle" });
+    await expect(page).toHaveURL(/\/login/, { timeout: 15_000 });
   } finally {
     await context.close();
+    if (anonId) cleanupAnon(anonId);
   }
 });
 
-test("a legacy localStorage preview flag is purged on load and does not turn the preview on", async ({ browser, baseURL }) => {
+test("legacy localStorage preview keys do not bypass auth or activate demo mode", async ({ browser, baseURL }) => {
   const context = await browser.newContext({ baseURL });
   try {
-    // Plants the old-style flag before any app script runs, on every navigation of this context.
-    await context.addInitScript(
-      ([m, r]) => {
-        localStorage.setItem(m, "true");
-        localStorage.setItem(r, "counsellor");
-      },
-      [MODE_KEY, ROLE_KEY],
-    );
+    await context.addInitScript(() => {
+      localStorage.setItem("mindsahaay_demo_mode", "true");
+      localStorage.setItem("mindsahaay_demo_role", "counsellor");
+    });
     const page = await context.newPage();
     await page.goto("/dashboard", { waitUntil: "networkidle" });
-
-    // Not in preview: the signed-out visitor is sent to the login page and no preview banner shows.
     await expect(page).toHaveURL(/\/login/, { timeout: 15_000 });
-    await expect(page.getByText(BANNER)).toHaveCount(0);
-
-    // The app removed the planted keys during load, and did not copy them into sessionStorage.
-    const after = await page.evaluate(
-      ([m, r]) => ({
-        localMode: localStorage.getItem(m),
-        localRole: localStorage.getItem(r),
-        sessionMode: sessionStorage.getItem(m),
-        sessionRole: sessionStorage.getItem(r),
-      }),
-      [MODE_KEY, ROLE_KEY],
-    );
-    expect(after).toEqual({ localMode: null, localRole: null, sessionMode: null, sessionRole: null });
+    await expect(page.getByTestId("demo-account-banner")).toHaveCount(0);
   } finally {
     await context.close();
   }

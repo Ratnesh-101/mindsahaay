@@ -48,7 +48,10 @@
     "counsellorFallback": "Campus counsellor",
     "verified": "Verified",
     "disclaimer": "MindSahaay is educational and supportive. Counsellors are independent professionals, and nothing here is a diagnosis.",
-    "mineError": "We could not load your appointments and reminders. This does not mean you have none. Please try again."
+    "mineError": "We could not load your appointments and reminders. This does not mean you have none. Please try again.",
+    "counsellorContactNotice": "Your request for counsellor contact has been recorded. You can also book a confidential session below, or call Tele-MANAS 14416 for immediate 24/7 support.",
+    "demoBookDisabled": "Demo account: You can browse verified counsellors and open slots, but booking appointments, cancelling bookings, and video sessions require a full student account. Crisis helpline Tele-MANAS 14416 is always available.",
+    "demoBookDisabledShort": "Booking appointments requires a full student account."
   },
   "booking": {
     "eyebrow": "BOOKING CONFIRMED",
@@ -71,6 +74,7 @@
     "backupLink": "Open backup link",
     "invalidRoom": "The video room address was not recognised, so it was not opened.",
     "scheduled": "Scheduled for {{date}} at {{time}}",
-    "privacy": "Cameras and microphones stay off until you allow them in your browser."
+    "privacy": "Cameras and microphones stay off until you allow them in your browser.",
+    "demoDisabled": "Video consultations require a full student account."
   }
 }

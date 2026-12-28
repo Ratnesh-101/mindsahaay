@@ -1,11 +1,17 @@
 import React from "react";
 import { useTranslation } from "react-i18next";
-import { type UserProfile } from "../../shared/data/mockData";
 import Icon from "../../shared/ui/Icon";
+
+export interface HeaderUser {
+  name: string;
+  email: string;
+  institution: string;
+  initials: string;
+}
 
 interface HeaderProps {
   active: string;
-  currentUser: UserProfile;
+  currentUser: HeaderUser;
   darkMode: boolean;
   toggleDarkMode: () => void;
   ambientSound: "off" | "rain" | "bowl";

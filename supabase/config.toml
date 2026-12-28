@@ -31,18 +31,37 @@ enabled = true
 site_url = "http://localhost:5173"
 additional_redirect_urls = [
   "http://localhost:8443",
+  "http://localhost:8443/**",
   "http://127.0.0.1:5180",
+  "http://127.0.0.1:5180/**",
   "http://localhost:5180",
+  "http://localhost:5180/**",
   "http://127.0.0.1:5173",
-  "https://mindsahaay.org"
+  "http://127.0.0.1:5173/**",
+  "http://localhost:5173",
+  "http://localhost:5173/**",
+  "https://mindsahaay.org",
+  "https://mindsahaay.org/**"
 ]
 jwt_expiry = 3600
 enable_signup = true
+enable_anonymous_sign_ins = true
+
+[auth.rate_limit]
+# Keep anonymous sign-ins tightly rate-limited (requests per hour per IP)
+anonymous_users = 10
 
 [auth.email]
 enable_signup = true
 double_confirm_changes = true
 enable_confirmations = false
+
+[auth.external.google]
+enabled = true
+client_id = "env(SUPABASE_AUTH_EXTERNAL_GOOGLE_CLIENT_ID)"
+secret = "env(SUPABASE_AUTH_EXTERNAL_GOOGLE_SECRET)"
+redirect_uri = "http://127.0.0.1:54321/auth/v1/callback"
+skip_nonce_check = false
 
 [edge_runtime]
 enabled = true

@@ -1,7 +1,6 @@
-import React, { useEffect, useState } from "react";
+import React from "react";
 import { Navigate, useLocation, Outlet } from "react-router";
 import { useAuth, type UserRole } from "../../app/providers/AuthProvider";
-import { isDemoModeActive, getDemoRole } from "./demoMode";
 import Icon from "../../shared/ui/Icon";
 
 interface ProtectedRouteProps {
@@ -12,21 +11,8 @@ interface ProtectedRouteProps {
 export default function ProtectedRoute({ allowedRoles, children }: ProtectedRouteProps) {
   const { user, role, loading } = useAuth();
   const location = useLocation();
-  const [demoActive, setDemoActive] = useState<boolean>(() => isDemoModeActive());
-  const [demoRole, setDemoRoleState] = useState<UserRole>(() => getDemoRole());
 
-  useEffect(() => {
-    const handleDemoChange = () => {
-      setDemoActive(isDemoModeActive());
-      setDemoRoleState(getDemoRole());
-    };
-    window.addEventListener("mindsahaay-demo-change", handleDemoChange);
-    return () => {
-      window.removeEventListener("mindsahaay-demo-change", handleDemoChange);
-    };
-  }, []);
-
-  if (loading && !demoActive) {
+  if (loading) {
     return (
       <div
         className="auth-loading-screen"
@@ -53,13 +39,13 @@ export default function ProtectedRoute({ allowedRoles, children }: ProtectedRout
     );
   }
 
-  // Not authenticated and not in demo mode
-  if (!user && !demoActive) {
+  // Not authenticated -> redirect to login
+  if (!user) {
     return <Navigate to="/login" replace state={{ from: location }} />;
   }
 
   // Check role authorization
-  const effectiveRole: UserRole = (demoActive ? demoRole : role) || "student";
+  const effectiveRole: UserRole = role || "student";
 
   if (allowedRoles && allowedRoles.length > 0 && !allowedRoles.includes(effectiveRole)) {
     return (
@@ -80,11 +66,6 @@ export default function ProtectedRoute({ allowedRoles, children }: ProtectedRout
             institutional section. This area requires one of:{" "}
             <strong>{allowedRoles.join(", ")}</strong>.
           </p>
-          {demoActive && (
-            <p style={{ fontSize: 13, color: "var(--primary-dark)", background: "var(--primary-soft)", padding: 12, borderRadius: 8, marginBottom: 20 }}>
-              Tip: In Demo Mode, switch your role using the top Demo Banner to explore this view.
-            </p>
-          )}
           <a href="/dashboard" className="primary-btn" style={{ textDecoration: "none", display: "inline-flex" }}>
             Return to Student Dashboard
           </a>

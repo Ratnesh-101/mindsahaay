@@ -73,13 +73,6 @@ describe("sync status in the UI", () => {
     expect(await screen.findByText(/Anchors encrypted and saved on this device/)).toBeInTheDocument();
     expect(await screen.findByText("Synced")).toBeInTheDocument();
   });
-
-  it("preview mode shows no sync status because nothing is synced", { timeout: 60000 }, async () => {
-    sessionStorage.setItem("mindsahaay_demo_mode", "true");
-    render(<WorryTime />);
-    expect(screen.queryByText("Synced")).not.toBeInTheDocument();
-    expect(screen.queryByText("Waiting to sync")).not.toBeInTheDocument();
-  });
 });
 
 describe("sync copy and slot ids", () => {

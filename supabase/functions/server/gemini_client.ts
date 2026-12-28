@@ -10,8 +10,7 @@ import type { AnthropicLike } from "./claude.ts";
 
 /**
  * Default Gemini model identifier.
- * NOTE: UNVERIFIED against the live API (advisor suggested "gemini-3.8-flash"
- * with "gemini-3.5-flash-lite" as the low-quota alternative). Put in this single constant.
+ * Configurable via the `GEMINI_MODEL` environment variable (defaults to `"gemini-3.8-flash"`).
  */
 export const DEFAULT_GEMINI_MODEL = "gemini-3.8-flash";
 
@@ -112,7 +111,10 @@ export function createGeminiClient(
   apiKey: string,
   options: GeminiClientOptions = {},
 ): AnthropicLike {
-  const model = options.model || (options.env ? options.env("GEMINI_MODEL") : undefined) || DEFAULT_GEMINI_MODEL;
+  const model =
+    options.model?.trim() ||
+    (options.env ? options.env("GEMINI_MODEL")?.trim() : undefined) ||
+    DEFAULT_GEMINI_MODEL;
   const fetchFn = options.fetchImpl || globalThis.fetch;
   const timeoutMs = options.timeoutMs ?? 30_000;
 

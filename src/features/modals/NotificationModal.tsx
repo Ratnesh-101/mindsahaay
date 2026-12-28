@@ -4,8 +4,7 @@ import "./i18n";
 import { CONTENT_NS } from "../journal/registerBundle";
 import Icon from "../../shared/ui/Icon";
 import Modal from "../../shared/ui/Modal";
-import { fetchReminders, type Reminder } from "../doctors/api";
-import { isDemoModeActive } from "../auth/demoMode";
+import { fetchUserNotifications, type UserNotification } from "./notifications";
 
 interface NotificationModalProps {
   onClose: () => void;
@@ -13,19 +12,15 @@ interface NotificationModalProps {
 
 export default function NotificationModal({ onClose }: NotificationModalProps) {
   const { t } = useTranslation(CONTENT_NS);
-  const [reminders, setReminders] = useState<Reminder[]>([]);
+  const [reminders, setReminders] = useState<UserNotification[]>([]);
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
 
   const load = useCallback(() => {
-    if (isDemoModeActive()) {
-      setLoading(false);
-      return () => undefined;
-    }
     let mounted = true;
     setLoading(true);
     setFailed(false);
-    fetchReminders()
+    fetchUserNotifications()
       .then((data) => {
         if (mounted) {
           setReminders(data);

@@ -39,6 +39,8 @@ export interface MyAppointment {
   status: "scheduled" | "confirmed" | "completed" | "cancelled";
   meetingUrl: string;
   notes: string;
+  counsellorName?: string;
+  counsellorTitle?: string;
 }
 
 export interface Reminder {
@@ -153,20 +155,35 @@ export async function fetchMyAppointments(now: Date = new Date()): Promise<MyApp
   const { user } = await getAuthenticatedSession();
   const { data, error } = await supabase
     .from("appointments")
-    .select("id, counsellor_id, slot_id, scheduled_at, status, meeting_url, notes")
+    .select("id, counsellor_id, slot_id, scheduled_at, status, meeting_url, notes, counsellors(specializations, profiles(alias))")
     .eq("student_id", user.id)
     .gte("scheduled_at", new Date(now.getTime() - 60 * 60 * 1000).toISOString())
     .order("scheduled_at", { ascending: true });
   if (error) fail(error);
-  return (data ?? []).map((r: Record<string, unknown>) => ({
-    id: String(r.id),
-    counsellorId: String(r.counsellor_id),
-    slotId: (r.slot_id as string | null) ?? null,
-    scheduledAt: String(r.scheduled_at),
-    status: r.status as MyAppointment["status"],
-    meetingUrl: String(r.meeting_url ?? ""),
-    notes: String(r.notes ?? ""),
-  }));
+  return (data ?? []).map((r: Record<string, unknown>) => {
+    const counsellor = r.counsellors as
+      | { specializations?: string[] | null; profiles?: { alias?: string } | { alias?: string }[] | null }
+      | { specializations?: string[] | null; profiles?: { alias?: string } | { alias?: string }[] | null }[]
+      | null
+      | undefined;
+    const cObj = Array.isArray(counsellor) ? counsellor[0] : counsellor;
+    const profile = cObj?.profiles;
+    const alias = Array.isArray(profile) ? profile[0]?.alias : profile?.alias;
+    const specs = Array.isArray(cObj?.specializations)
+      ? cObj.specializations.filter((s): s is string => typeof s === "string" && s.length > 0)
+      : [];
+    return {
+      id: String(r.id),
+      counsellorId: String(r.counsellor_id),
+      slotId: (r.slot_id as string | null) ?? null,
+      scheduledAt: String(r.scheduled_at),
+      status: r.status as MyAppointment["status"],
+      meetingUrl: String(r.meeting_url ?? ""),
+      notes: String(r.notes ?? ""),
+      counsellorName: alias || undefined,
+      counsellorTitle: specs.length > 0 ? specs.slice(0, 2).join(", ") : undefined,
+    };
+  });
 }
 
 /** Cancels an appointment. The 2 hour rule is enforced here as well as in the UI. */

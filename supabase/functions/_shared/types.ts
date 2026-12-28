@@ -49,29 +49,37 @@ export interface UserProfile {
 }
 
 export interface DPDPExportPayload {
-  exportMetadata: {
+  metadata: {
     platform: string;
-    complianceFramework: string;
     exportedAt: string;
-    dataSubjectId: string;
-    format: string;
+    regulations: string;
+    studentId: string;
   };
   profile: UserProfile | null;
   consents: any[];
-  moodEntries: any[];
+  moods: any[];
   assessments: any[];
-  journalEntries: Array<{
+  journals: Array<{
     id: string;
     ciphertext: string;
     iv: string;
     salt: string;
     created_at: string;
+    updated_at?: string;
   }>;
+  thoughtRecords: Array<{
+    id: string;
+    ciphertext: string;
+    iv: string;
+    salt: string;
+    created_at: string;
+    updated_at?: string;
+  }>;
+  safetyPlan: any | null;
   appointments: any[];
-  safetyPlans: any[];
   careShares: any[];
   auditLogs: any[];
-  encryptedBlobs?: Array<{
+  encryptedBlobs: Array<{
     slot: string;
     ciphertext: string;
     iv: string;
@@ -79,7 +87,7 @@ export interface DPDPExportPayload {
     version: number;
     updated_at: string;
   }>;
-  chatSessions?: Array<{
+  chatSessions: Array<{
     id: string;
     title: string;
     salt: string;
@@ -88,7 +96,7 @@ export interface DPDPExportPayload {
     updated_at?: string;
     chat_messages?: any[];
   }>;
-  chatMessages?: Array<{
+  chatMessages: Array<{
     id: string;
     session_id: string;
     sender_role: string;

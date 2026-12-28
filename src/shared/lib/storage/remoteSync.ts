@@ -12,11 +12,10 @@
  * - On unlock, newer server copies are pulled. If the server version moved on (VERSION_CONFLICT on a push,
  *   or a newer server version found while local edits are waiting), the server copy wins and the UI is
  *   told so through the `conflict` flag.
- * - Preview/demo mode never syncs. Signing out wipes the local copy, the server copy stays.
+ * - Signing out wipes the local copy, the server copy stays.
  */
 
 import { supabase } from "../supabase";
-import { isDemoModeActive } from "../../../features/auth/demoMode";
 import {
   OPAQUE_KEY_MAP,
   SYNCED_KEYS,
@@ -120,7 +119,6 @@ function knownVersion(key: SyncedKey): number {
 }
 
 function computeStatus(key: SyncedKey): SyncStatus {
-  if (isDemoModeActive()) return "off";
   return isDirty(key) || pullFailed.has(key) ? "pending" : "synced";
 }
 
@@ -216,7 +214,6 @@ async function adoptServerRow(key: SyncedKey, row: BlobRow, passphrase: string |
 }
 
 async function pushOne(key: SyncedKey, passphrase: string | null): Promise<void> {
-  if (isDemoModeActive()) return;
   if (!isDirty(key)) {
     publish(key);
     return;
@@ -313,7 +310,6 @@ async function pullOne(key: SyncedKey, passphrase: string | null): Promise<void>
 
 /** Pushes every slot that is waiting. Safe to call at any time. */
 export function flushDirty(passphrase?: string | null): Promise<void> {
-  if (isDemoModeActive()) return Promise.resolve();
   return enqueue(async () => {
     for (const key of SYNCED_KEYS) {
       if (isDirty(key)) await pushOne(key, passphrase ?? null);
@@ -323,7 +319,6 @@ export function flushDirty(passphrase?: string | null): Promise<void> {
 
 /** Called by secureStore right after the encrypted local write of a synced slot succeeded. */
 export function onLocalWrite(key: SyncedKey): Promise<void> {
-  if (isDemoModeActive()) return Promise.resolve();
   writeSeq.set(key, (writeSeq.get(key) ?? 0) + 1);
   conflicts.delete(key);
   setDirty(key, true);
@@ -333,7 +328,6 @@ export function onLocalWrite(key: SyncedKey): Promise<void> {
 
 /** Called by secureStore when the vault unlocks: pull newer server copies, then push what is waiting. */
 export function syncOnUnlock(passphrase: string): Promise<void> {
-  if (isDemoModeActive()) return Promise.resolve();
   return enqueue(async () => {
     for (const key of SYNCED_KEYS) {
       await pullOne(key, passphrase);

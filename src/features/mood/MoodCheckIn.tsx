@@ -1,10 +1,14 @@
-import React, { useState, useMemo } from "react";
+import React, { useState, useMemo, useContext } from "react";
+import { UNSAFE_NavigationContext, useInRouterContext } from "react-router";
 import { ResponsiveContainer, LineChart, Line, XAxis, YAxis, Tooltip, CartesianGrid } from "recharts";
 import Icon from "../../shared/ui/Icon";
-import { useMoods, useAddMood, type MoodEntry } from "../../shared/lib/api/moods";
-import { detectRisk } from "../../domain/risk/lexicon";
-import { isDemoModeActive } from "../auth/demoMode";
+import { useMoods, useAddMood } from "../../shared/lib/api/moods";
+import { detectRisk, type RiskLevel } from "../../domain/risk/lexicon";
 import { DemoBadge, DemoDataNotice } from "../demo-data";
+import GroundingModal from "../modals/GroundingModal";
+import AudioSanctuaryModal from "../modals/AudioSanctuaryModal";
+
+const ELEVATED_RISK_LEVELS: ReadonlySet<RiskLevel> = new Set(["moderate", "high", "imminent"]);
 
 const MOOD_OPTIONS = [
   { label: "Rough", score: 2, icon: "◡", color: "var(--danger)" },
@@ -29,58 +33,74 @@ const EMOTION_TAGS = [
   "Burnout",
 ];
 
-const COPING_RECOMMENDATIONS: Record<string, { title: string; desc: string; action: string }> = {
+const COPING_RECOMMENDATIONS: Record<
+  string,
+  {
+    title: string;
+    desc: string;
+    action: string;
+    target: { kind: "modal"; modal: "grounding" | "audio" } | { kind: "route"; path: string };
+  }
+> = {
   Rough: {
     title: "Grounding & Safety Pause",
     desc: "When feeling rough, physiological regulation comes first. Try 5-4-3-2-1 sensory grounding or call a friend.",
     action: "Try 5-4-3-2-1 Sensory Reset",
+    target: { kind: "modal", modal: "grounding" },
   },
   Low: {
     title: "Gentle Energy Restoration",
     desc: "Honor your low energy without self-judgment. A 10-minute walk outside or warm tea can gently lift mood.",
     action: "Listen to 432Hz Soundscape",
+    target: { kind: "modal", modal: "audio" },
   },
   Okay: {
     title: "Mindful Baseline Balance",
     desc: "Steady days are wonderful foundations. A brief mindful journaling reflection can solidify your equilibrium.",
     action: "Write a 3-Sentence Journal",
+    target: { kind: "route", path: "/journal" },
   },
   Good: {
     title: "Positive Momentum Reflection",
     desc: "Notice what supported you today. Celebrating small wins builds resilience for future exam cycles.",
     action: "Log a Micro-Habit Win",
+    target: { kind: "route", path: "/dashboard" },
   },
   Great: {
     title: "Cherish & Anchor Energy",
     desc: "Channel your positive vitality into connecting with a peer or exploring campus community stories.",
     action: "Read Campus Voices of Courage",
+    target: { kind: "route", path: "/stories" },
   },
 };
 
+function useOptionalNavigate(): (path: string) => void {
+  const inRouter = useInRouterContext();
+  const navContext = useContext(UNSAFE_NavigationContext);
+  return (path: string) => {
+    if (inRouter && navContext?.navigator) {
+      navContext.navigator.push(path);
+    } else if (typeof window !== "undefined") {
+      window.location.assign(path);
+    }
+  };
+}
+
 export default function MoodCheckIn() {
+  const navigateTo = useOptionalNavigate();
   const [selectedScore, setSelectedScore] = useState<number>(6);
   const [selectedTags, setSelectedTags] = useState<string[]>(["Calm"]);
   const [notes, setNotes] = useState<string>("");
   const [timeRange, setTimeRange] = useState<"7" | "30" | "90">("7");
   const [crisisAlert, setCrisisAlert] = useState<string | null>(null);
   const [saveSuccess, setSaveSuccess] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [activeModal, setActiveModal] = useState<"grounding" | "audio" | null>(null);
 
-  const { data: dbMoods, isLoading: loadingMoods } = useMoods({ limit: 100 });
+  const { data: dbMoods, isLoading: loadingMoods, isError: moodsError, refetch: refetchMoods } = useMoods({ limit: 100 });
   const addMoodMutation = useAddMood();
 
-  // Demo fallback data
-  const [demoMoods, setDemoMoods] = useState<MoodEntry[]>([
-    { id: "m1", mood: "Okay", score: 6, tags: ["Calm"], notes: "Normal study day", created_at: new Date(Date.now() - 86400000 * 6).toISOString() },
-    { id: "m2", mood: "Good", score: 8, tags: ["Focused"], notes: "Completed lab report", created_at: new Date(Date.now() - 86400000 * 5).toISOString() },
-    { id: "m3", mood: "Low", score: 4, tags: ["Exhausted", "Homesick"], notes: "Late night in hostel", created_at: new Date(Date.now() - 86400000 * 4).toISOString() },
-    { id: "m4", mood: "Good", score: 8, tags: ["Grateful"], notes: "Call with family", created_at: new Date(Date.now() - 86400000 * 3).toISOString() },
-    { id: "m5", mood: "Rough", score: 2, tags: ["Overwhelmed", "Anxious"], notes: "Mid-semester test pressure", created_at: new Date(Date.now() - 86400000 * 2).toISOString() },
-    { id: "m6", mood: "Okay", score: 6, tags: ["Calm"], notes: "Took a walk around campus", created_at: new Date(Date.now() - 86400000 * 1).toISOString() },
-    { id: "m7", mood: "Good", score: 8, tags: ["Hopeful", "Focused"], notes: "Good sleep last night", created_at: new Date().toISOString() },
-  ]);
-
-  const isDemo = isDemoModeActive();
-  const allMoods = isDemo ? demoMoods : (dbMoods ?? demoMoods);
+  const allMoods = useMemo(() => dbMoods ?? [], [dbMoods]);
 
   const toggleTag = (tag: string) => {
     setSelectedTags((prev) =>
@@ -90,9 +110,9 @@ export default function MoodCheckIn() {
 
   const handleNotesChange = (val: string) => {
     setNotes(val);
-    if (val.trim().length > 3) {
+    if (val.trim()) {
       const risk = detectRisk(val);
-      if (risk.level === "imminent" || risk.level === "moderate") {
+      if (ELEVATED_RISK_LEVELS.has(risk.level)) {
         setCrisisAlert(
           "We noticed phrases of acute distress in your notes. Please remember confidential support is available 24/7.",
         );
@@ -111,38 +131,29 @@ export default function MoodCheckIn() {
     // Check crisis in notes before submission
     if (notes.trim()) {
       const risk = detectRisk(notes);
-      if (risk.level === "imminent" || risk.level === "moderate") {
+      if (ELEVATED_RISK_LEVELS.has(risk.level)) {
         setCrisisAlert(
           "MindSahaay detected acute distress keywords. Please connect with immediate professional help below.",
         );
       }
     }
 
+    setSaveSuccess(false);
+    setSaveError(null);
+
     try {
-      if (!isDemo) {
-        await addMoodMutation.mutateAsync({
-          mood: currentOption.label,
-          score: currentOption.score,
-          tags: selectedTags,
-          notes: notes.trim() || undefined,
-        });
-      } else {
-        const newEntry: MoodEntry = {
-          id: `demo-mood-${Date.now()}`,
-          mood: currentOption.label,
-          score: currentOption.score,
-          tags: selectedTags,
-          notes: notes.trim() || undefined,
-          created_at: new Date().toISOString(),
-        };
-        setDemoMoods((prev) => [newEntry, ...prev]);
-      }
+      await addMoodMutation.mutateAsync({
+        mood: currentOption.label,
+        score: currentOption.score,
+        tags: selectedTags,
+        notes: notes.trim() || undefined,
+      });
 
       setSaveSuccess(true);
       setTimeout(() => setSaveSuccess(false), 3000);
       setNotes("");
     } catch {
-      // Handled via mutation state or fallback
+      setSaveError("We could not save your mood check-in. Please try again.");
     }
   };
 
@@ -298,7 +309,7 @@ export default function MoodCheckIn() {
             </div>
           </div>
 
-          <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 14, flexWrap: "wrap" }}>
             <button
               type="submit"
               className="primary-btn"
@@ -313,6 +324,11 @@ export default function MoodCheckIn() {
                 ✓ Mood logged successfully!
               </span>
             )}
+            {saveError && (
+              <span role="alert" style={{ color: "var(--danger)", fontWeight: 600, fontSize: 13 }}>
+                {saveError}
+              </span>
+            )}
           </div>
         </form>
       </section>
@@ -321,18 +337,24 @@ export default function MoodCheckIn() {
       <section
         className="panel recommendation"
         style={{ marginBottom: 28, borderLeft: "4px solid var(--primary)" }}
-        aria-label="Clinician-suggested coping activity"
+        aria-label="Suggested coping activity"
       >
         <div style={{ display: "flex", alignItems: "flex-start", gap: 16 }}>
           <span className="soft-icon mint large"><Icon name="sparkles" size={24} /></span>
           <div>
-            <span className="eyebrow green">CLINICIAN-REVIEWED SUGGESTION</span>
+            <span className="eyebrow green">SUGGESTED SELF-CARE</span>
             <h3 style={{ margin: "4px 0 6px" }}>{coping.title}</h3>
             <p className="muted" style={{ lineHeight: 1.5, marginBottom: 12 }}>{coping.desc}</p>
             <button
               type="button"
               className="outline-btn"
-              onClick={() => alert(`Suggestion: ${coping.action}. Take a quiet moment for yourself.`)}
+              onClick={() => {
+                if (coping.target.kind === "modal") {
+                  setActiveModal(coping.target.modal);
+                } else {
+                  navigateTo(coping.target.path);
+                }
+              }}
             >
               {coping.action} <Icon name="arrow" size={16} />
             </button>
@@ -362,8 +384,22 @@ export default function MoodCheckIn() {
           </div>
         </div>
 
-        {loadingMoods && !isDemo ? (
-          <p className="muted">Loading mood logs…</p>
+        {loadingMoods ? (
+          <p className="muted" role="status">Loading mood logs…</p>
+        ) : moodsError ? (
+          <div role="alert" style={{ padding: "16px 0" }}>
+            <p style={{ color: "var(--danger)", fontWeight: 600 }}>
+              We could not load your mood history. Please try again.
+            </p>
+            <button
+              type="button"
+              className="primary-btn"
+              style={{ marginTop: 8 }}
+              onClick={() => void refetchMoods()}
+            >
+              Try again
+            </button>
+          </div>
         ) : chartData.length === 0 ? (
           <p className="muted" style={{ padding: 30, textAlign: "center" }}>
             No mood logs found for the selected {timeRange}-day period.
@@ -441,6 +477,13 @@ export default function MoodCheckIn() {
           </div>
         )}
       </section>
+
+      {activeModal === "grounding" && (
+        <GroundingModal onClose={() => setActiveModal(null)} />
+      )}
+      {activeModal === "audio" && (
+        <AudioSanctuaryModal onClose={() => setActiveModal(null)} />
+      )}
     </div>
   );
 }

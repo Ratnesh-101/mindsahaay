@@ -16,6 +16,14 @@ const selectedProjects = process.argv
   .map((a, i, all) => (a.startsWith("--project=") ? a.slice(10) : a === "--project" ? all[i + 1] : ""))
   .filter(Boolean);
 
+// Mock Supabase coordinates for the self-contained chromium/pwa suites. Requests to this origin
+// are intercepted in Playwright via e2e/helpers.ts so CI needs no Supabase instance.
+const mockSupabaseEnv = {
+  VITE_SUPABASE_URL: "https://e2e-mock.supabase.co",
+  VITE_SUPABASE_ANON_KEY: "e2e-mock-anon-key",
+  VITE_FUNCTIONS_SLUG: "server",
+};
+
 export default defineConfig({
   testDir: "./e2e",
   // Real-backend specs only run through the "real" project (which overrides this).
@@ -37,7 +45,7 @@ export default defineConfig({
     screenshot: "only-on-failure",
   },
   projects: [
-    // The existing suite. Never needs the preview server.
+    // Self-contained suite using Playwright route interception for Supabase.
     { name: "chromium", testIgnore: [/pwa\.spec\.ts/, "**/real/**"], use: { ...devices["Desktop Chrome"] } },
     // PWA checks run against `vite build` + `vite preview` (production service worker).
     {
@@ -63,36 +71,35 @@ export default defineConfig({
     ...(selectedProjects.length === 0 || selectedProjects.includes("chromium")
       ? [
           {
-            // Demo mode works with no backend, so the suite is self-contained.
             command: "npx vite",
             url: baseURL,
             reuseExistingServer: false,
             timeout: 120_000,
-            env: { PORT: String(port), VITE_DEMO_MODE: "true" },
+            env: { PORT: String(port), ...mockSupabaseEnv },
           },
         ]
       : []),
     ...(selectedProjects.length === 0 || selectedProjects.includes("pwa")
       ? [
           {
-            // Separate outDir so the lead's dist/ is never touched. The demo build opts in to the worker via VITE_PWA_E2E.
+            // Separate outDir so dist/ is never touched. Opts into the worker via VITE_PWA_E2E.
             command: `npx vite build --outDir dist-pwa && npx vite preview --outDir dist-pwa --port ${pwaPort} --strictPort`,
             url: pwaBaseURL,
             reuseExistingServer: false,
             timeout: 240_000,
-            env: { VITE_DEMO_MODE: "true", VITE_PWA_E2E: "true", PORT: String(pwaPort) },
+            env: { VITE_PWA_E2E: "true", PORT: String(pwaPort), ...mockSupabaseEnv },
           },
         ]
       : []),
     ...(realEnabled && selectedProjects.includes("real")
       ? [
           {
-            // NOT demo mode: loads .env.local so the app talks to the local Supabase stack.
+            // Loads .env.local so the app talks to the local Supabase stack.
             command: `npx vite --port ${realPort} --strictPort`,
             url: realBaseURL,
             reuseExistingServer: false,
             timeout: 120_000,
-            env: { PORT: String(realPort), VITE_DEMO_MODE: "false" },
+            env: { PORT: String(realPort) },
           },
         ]
       : []),

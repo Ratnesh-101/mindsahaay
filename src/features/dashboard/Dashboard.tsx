@@ -2,7 +2,6 @@ import React, { useMemo, useState, useRef, useEffect } from "react";
 import { useNavigate } from "react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
-import { type Appointment, wellnessApi } from "../../api";
 import Icon from "../../shared/ui/Icon";
 import MoodChart from "../../shared/ui/MoodChart";
 import DailyMicroHabits from "./DailyMicroHabits";
@@ -10,9 +9,14 @@ import EmotionExplorer from "./EmotionExplorer";
 import { FollowUpCard } from "../followup";
 import { addMood, useMoods, type MoodEntry } from "../../shared/lib/api/moods";
 import { useAssessments } from "../../shared/lib/api/assessments";
-import { fetchMyAppointments, type MyAppointment } from "../doctors/api";
-import { isDemoModeActive, getDemoProfile } from "../auth/demoMode";
-import { useAuth } from "../../app/providers/AuthProvider";
+import { fetchMyAppointments, toHostAppointment, type Appointment, type MyAppointment } from "../doctors/api";
+import "../doctors/i18n";
+import { CONTENT_NS } from "../journal/registerBundle";
+import BreathingModal from "../modals/BreathingModal";
+import GroundingModal from "../modals/GroundingModal";
+import AudioSanctuaryModal from "../modals/AudioSanctuaryModal";
+import VideoSessionModal from "../modals/VideoSessionModal";
+import { isAnonymousSession, useAuth } from "../../app/providers/AuthProvider";
 import { DemoDataPanel, useDemoDataStatus } from "../demo-data";
 import { DASHBOARD_NS } from "./i18n";
 
@@ -37,20 +41,26 @@ const MOOD_OPTIONS = [
 
 export default function Dashboard({
   go,
-  studentId,
-  openBreathing = () => alert("Guided Breathing: Inhale 4s, Hold 7s, Exhale 8s."),
-  openGrounding = () => alert("Sensory Grounding: Notice 5 things you see, 4 you feel, 3 you hear, 2 you smell, 1 you taste."),
-  openVideo = () => alert("Video Consultation Room is preparing. Please ensure your microphone is connected."),
+  openBreathing,
+  openGrounding,
+  openVideo,
   openAudioSanctuary,
   activeAppointment = null,
 }: DashboardProps) {
   const navigate = useNavigate();
-  const { user } = useAuth();
+  const auth = useAuth();
+  const { user, profile } = auth;
+  const isDemoUser = isAnonymousSession(auth);
   const { t } = useTranslation(DASHBOARD_NS);
+  const { t: tc } = useTranslation(CONTENT_NS);
   const queryClient = useQueryClient();
 
-  const isDemo = isDemoModeActive();
-  const demoProfile = getDemoProfile();
+  const [activeModal, setActiveModal] = useState<"breathing" | "grounding" | "audio" | "video" | null>(null);
+  const handleOpenBreathing = openBreathing ?? (() => setActiveModal("breathing"));
+  const handleOpenGrounding = openGrounding ?? (() => setActiveModal("grounding"));
+  const handleOpenAudio = openAudioSanctuary ?? (() => setActiveModal("audio"));
+  const handleOpenVideo = openVideo ?? (() => setActiveModal("video"));
+
   const { hasDemo } = useDemoDataStatus();
 
   const effectiveGo = (path: string) => {
@@ -61,10 +71,11 @@ export default function Dashboard({
     }
   };
 
-  // Honest student name fallback (never fabricates Aarav for real users)
-  const studentName = isDemo
-    ? demoProfile.alias
-    : user?.user_metadata?.name || user?.email?.split("@")[0] || "Student";
+  const studentName =
+    profile?.alias ||
+    user?.user_metadata?.name ||
+    user?.email?.split("@")[0] ||
+    (isDemoUser ? "Demo User" : "Student");
 
   const [range, setRange] = useState("Week");
   const [selectedMood, setSelectedMood] = useState<number | null>(null);
@@ -82,7 +93,7 @@ export default function Dashboard({
 
   useEffect(() => {
     if (activeAppointment) return;
-    if (isDemo || !user?.id) return;
+    if (isDemoUser || !user?.id) return;
     let mounted = true;
     fetchMyAppointments()
       .then((appts) => {
@@ -96,7 +107,7 @@ export default function Dashboard({
     return () => {
       mounted = false;
     };
-  }, [activeAppointment, isDemo, user?.id]);
+  }, [activeAppointment, isDemoUser, user?.id]);
 
   const saveMoodHandler = async (mood: string, index: number) => {
     setSelectedMood(index);
@@ -106,41 +117,29 @@ export default function Dashboard({
     const isOffline = typeof navigator !== "undefined" && !navigator.onLine;
 
     try {
-      if (!isDemo) {
-        const result = await addMood({
-          mood,
-          score: scoreVal,
-          tags: ["Daily Check-in"],
-        });
-        queryClient.invalidateQueries({ queryKey: ["moods"] });
+      const result = await addMood({
+        mood,
+        score: scoreVal,
+        tags: ["Daily Check-in"],
+      });
+      queryClient.invalidateQueries({ queryKey: ["moods"] });
 
-        if (isOffline && result?.id) {
-          setSaveStatus("queued");
-          setSaveMessage(t("savedOffline", "Saved on this device. It will sync when you are back online."));
-          setTimeout(() => {
-            setSaveStatus("idle");
-            setSaveMessage("");
-          }, 4000);
-        } else if (result?.id) {
-          setSaveStatus("saved");
-          setSaveMessage(t("saved", "Saved"));
-          setTimeout(() => {
-            setSaveStatus("idle");
-            setSaveMessage("");
-          }, 2500);
-        } else {
-          throw new Error("No mood entry created");
-        }
-      } else {
-        if (studentId) {
-          await wellnessApi.saveMood(studentId, mood, scoreVal);
-        }
+      if (isOffline && result?.id) {
+        setSaveStatus("queued");
+        setSaveMessage(t("savedOffline", "Saved on this device. It will sync when you are back online."));
+        setTimeout(() => {
+          setSaveStatus("idle");
+          setSaveMessage("");
+        }, 4000);
+      } else if (result?.id) {
         setSaveStatus("saved");
         setSaveMessage(t("saved", "Saved"));
         setTimeout(() => {
           setSaveStatus("idle");
           setSaveMessage("");
         }, 2500);
+      } else {
+        throw new Error("No mood entry created");
       }
     } catch {
       setSaveStatus("error");
@@ -238,6 +237,36 @@ export default function Dashboard({
 
   // Appointment display resolution
   const nextAppt = activeAppointment || fetchedAppointment;
+  const apptInfo = useMemo(() => {
+    if (!nextAppt) return null;
+    if ("doctorName" in nextAppt) {
+      return {
+        name: nextAppt.doctorName,
+        subtitle: "",
+        dateLabel: nextAppt.scheduledFor,
+        timeLabel: nextAppt.slotTime,
+        initials: (nextAppt.doctorName.replace(/^Dr\.\s*/i, "").slice(0, 2) || "C").toUpperCase(),
+        hostAppt: nextAppt,
+      };
+    }
+    const when = new Date(nextAppt.scheduledAt);
+    const validDate = !Number.isNaN(when.getTime());
+    const name = nextAppt.counsellorName || tc("doctors.counsellorFallback");
+    const dateLabel = validDate
+      ? when.toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short" })
+      : "";
+    const timeLabel = validDate
+      ? when.toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" })
+      : "";
+    return {
+      name,
+      subtitle: nextAppt.counsellorTitle || tc(`doctors.status.${nextAppt.status}`),
+      dateLabel,
+      timeLabel,
+      initials: (name.replace(/^Dr\.\s*/i, "").slice(0, 2) || "C").toUpperCase(),
+      hostAppt: toHostAppointment(nextAppt, name),
+    };
+  }, [nextAppt, tc]);
 
   return (
     <div className="page">
@@ -316,10 +345,15 @@ export default function Dashboard({
                 {t("emptyStateTitle", "Welcome to your mindful space")}
               </h2>
               <p className="muted" style={{ margin: 0, fontSize: 13, lineHeight: 1.5, maxWidth: 640 }}>
-                {t(
-                  "emptyStateDesc",
-                  "You haven't logged any check-ins yet. Take a moment to log how you feel today, or load sample data to preview features."
-                )}
+                {isDemoUser
+                  ? t(
+                      "emptyStateDesc",
+                      "You haven't logged any check-ins yet. Take a moment to log how you feel today, or load sample data to preview features."
+                    )
+                  : t(
+                      "emptyStateDescAccount",
+                      "You haven't logged any check-ins yet. Take a moment to log how you feel today."
+                    )}
               </p>
             </div>
             <div style={{ display: "flex", gap: 12, flexWrap: "wrap", alignItems: "center" }}>
@@ -331,7 +365,7 @@ export default function Dashboard({
               >
                 {t("logFirstCheckin", "Log your first check-in")} <Icon name="arrow" size={16} />
               </button>
-              <DemoDataPanel variant="inline" />
+              {isDemoUser && <DemoDataPanel variant="inline" />}
             </div>
           </div>
         </section>
@@ -683,9 +717,9 @@ export default function Dashboard({
       <section className="lower-grid">
         <DailyMicroHabits />
         <EmotionExplorer
-          openBreathing={openBreathing}
-          openGrounding={openGrounding}
-          openAudio={openAudioSanctuary || (() => alert("Audio Sanctuary available in topbar."))}
+          openBreathing={handleOpenBreathing}
+          openGrounding={handleOpenGrounding}
+          openAudio={handleOpenAudio}
           goChat={() => effectiveGo("chat")}
           goJournal={() => effectiveGo("journal")}
         />
@@ -700,17 +734,15 @@ export default function Dashboard({
             <h3>A 5-minute reset between classes</h3>
             <p>Try a guided 4-7-8 breathing exercise to help clear your mind and lower cortisol.</p>
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-              <button type="button" className="primary-btn" onClick={openBreathing}>
+              <button type="button" className="primary-btn" onClick={handleOpenBreathing}>
                 4-7-8 Breathing <Icon name="arrow" size={17} />
               </button>
-              <button type="button" className="outline-btn" onClick={openGrounding}>
+              <button type="button" className="outline-btn" onClick={handleOpenGrounding}>
                 5-4-3-2-1 Sensory
               </button>
-              {openAudioSanctuary && (
-                <button type="button" className="outline-btn" onClick={openAudioSanctuary}>
-                  <Icon name="volume" size={16} /> Audio Sanctuary
-                </button>
-              )}
+              <button type="button" className="outline-btn" onClick={handleOpenAudio}>
+                <Icon name="volume" size={16} /> Audio Sanctuary
+              </button>
             </div>
           </div>
         </article>
@@ -720,10 +752,10 @@ export default function Dashboard({
           <div className="panel-head">
             <h3>{t("upcomingSession", "Upcoming session")}</h3>
             <button type="button" onClick={() => effectiveGo("doctors")}>
-              {nextAppt ? "View all" : "Find support"}
+              {apptInfo ? "View all" : "Find support"}
             </button>
           </div>
-          {nextAppt ? (
+          {apptInfo ? (
             <>
               <div className="session">
                 <div
@@ -741,34 +773,26 @@ export default function Dashboard({
                   }}
                   aria-hidden="true"
                 >
-                  {("doctorName" in nextAppt && nextAppt.doctorName
-                    ? nextAppt.doctorName.replace("Dr. ", "").slice(0, 2)
-                    : "CC"
-                  ).toUpperCase()}
+                  {apptInfo.initials}
                 </div>
                 <div>
-                  <strong>
-                    {"doctorName" in nextAppt
-                      ? nextAppt.doctorName
-                      : "Campus Counsellor"}
-                  </strong>
-                  <span>Counselling Psychologist</span>
+                  <strong>{apptInfo.name}</strong>
+                  {apptInfo.subtitle && <span>{apptInfo.subtitle}</span>}
                   <small>
                     <Icon name="calendar" size={14} />{" "}
-                    {"scheduledFor" in nextAppt && nextAppt.scheduledFor
-                      ? nextAppt.scheduledFor
-                      : "scheduledAt" in nextAppt
-                      ? new Date(nextAppt.scheduledAt).toLocaleDateString()
-                      : "Upcoming"}
-                    {"slotTime" in nextAppt && nextAppt.slotTime
-                      ? ` · ${nextAppt.slotTime}`
-                      : ""}
+                    {apptInfo.dateLabel}
+                    {apptInfo.timeLabel ? ` · ${apptInfo.timeLabel}` : ""}
                   </small>
                 </div>
               </div>
-              <button type="button" className="outline-btn" onClick={openVideo}>
+              <button type="button" className="outline-btn" onClick={handleOpenVideo} disabled={isDemoUser}>
                 {t("joinSession", "Join video session")}
               </button>
+              {isDemoUser && (
+                <p className="muted" style={{ fontSize: 12, marginTop: 8 }}>
+                  {tc("video.demoDisabled")}
+                </p>
+              )}
             </>
           ) : (
             <div style={{ padding: "14px 0" }}>
@@ -802,6 +826,25 @@ export default function Dashboard({
           </div>
         </article>
       </section>
+
+      {activeModal === "breathing" && (
+        <BreathingModal
+          onClose={() => setActiveModal(null)}
+          openGrounding={() => setActiveModal("grounding")}
+        />
+      )}
+      {activeModal === "grounding" && (
+        <GroundingModal onClose={() => setActiveModal(null)} />
+      )}
+      {activeModal === "audio" && (
+        <AudioSanctuaryModal onClose={() => setActiveModal(null)} />
+      )}
+      {activeModal === "video" && (
+        <VideoSessionModal
+          appointment={apptInfo?.hostAppt ?? null}
+          onClose={() => setActiveModal(null)}
+        />
+      )}
     </div>
   );
 }

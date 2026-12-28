@@ -42,7 +42,13 @@ export async function callFunction<T>(
       payload && typeof payload === "object" && "error" in payload && typeof (payload as { error: unknown }).error === "string"
         ? (payload as { error: string }).error
         : `Request failed with status ${response.status}`;
-    const code = response.status === 409 ? "CONFLICT" : response.status === 403 ? "FORBIDDEN" : "REQUEST_FAILED";
+    const serverCode =
+      payload && typeof payload === "object" && "code" in payload && typeof (payload as { code: unknown }).code === "string"
+        ? (payload as { code: string }).code.trim()
+        : "";
+    const code =
+      serverCode ||
+      (response.status === 409 ? "CONFLICT" : response.status === 403 ? "FORBIDDEN" : "REQUEST_FAILED");
     throw new ApiError(message, response.status, code);
   }
   return payload as T;

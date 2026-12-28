@@ -4,20 +4,25 @@ import "./i18n";
 import { CONTENT_NS } from "../journal/registerBundle";
 import HelplineLinks from "./HelplineLinks";
 import { requestCounsellorContact } from "./api";
+import { isAnonymousSession, useOptionalAuth } from "../../app/providers/AuthProvider";
 
 interface CrisisCardProps {
   /** Opens the student's safety plan. */
   onOpenSafetyPlan: () => void;
   /** Optional override for "message my counsellor". Defaults to creating a counsellor-contact risk event. */
   onMessageCounsellor?: () => void | Promise<void>;
+  /** Override for demo user state; defaults to reading active AuthContext. */
+  isDemoUser?: boolean;
 }
 
 /**
  * Inescapable crisis card: it has no close button and stays on screen for the rest of the session.
  * It takes focus when it appears and is announced assertively.
  */
-export default function CrisisCard({ onOpenSafetyPlan, onMessageCounsellor }: CrisisCardProps) {
+export default function CrisisCard({ onOpenSafetyPlan, onMessageCounsellor, isDemoUser }: CrisisCardProps) {
   const { t } = useTranslation(CONTENT_NS);
+  const auth = useOptionalAuth();
+  const effectiveDemo = isDemoUser ?? isAnonymousSession(auth);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const [counsellorState, setCounsellorState] = useState<"idle" | "sending" | "sent" | "failed">("idle");
 
@@ -26,6 +31,7 @@ export default function CrisisCard({ onOpenSafetyPlan, onMessageCounsellor }: Cr
   }, []);
 
   const messageCounsellor = async () => {
+    if (effectiveDemo) return;
     setCounsellorState("sending");
     try {
       await (onMessageCounsellor ? onMessageCounsellor() : requestCounsellorContact());
@@ -59,15 +65,22 @@ export default function CrisisCard({ onOpenSafetyPlan, onMessageCounsellor }: Cr
           type="button"
           className="outline-btn min-h-11"
           onClick={() => void messageCounsellor()}
-          disabled={counsellorState === "sending" || counsellorState === "sent"}
+          disabled={effectiveDemo || counsellorState === "sending" || counsellorState === "sent"}
+          aria-describedby={effectiveDemo ? "crisis-demo-counsellor-note" : undefined}
         >
           {t("chat.crisis.messageCounsellor")}
         </button>
       </div>
-      <p role="status" className="mt-2 text-[13px]">
-        {counsellorState === "sent" && t("chat.crisis.counsellorSent")}
-        {counsellorState === "failed" && t("chat.crisis.counsellorFailed")}
-      </p>
+      {effectiveDemo ? (
+        <p id="crisis-demo-counsellor-note" role="status" className="mt-2 text-[13px] text-[var(--ink)]">
+          {t("chat.crisis.demoCounsellorDisabled")}
+        </p>
+      ) : (
+        <p role="status" className="mt-2 text-[13px]">
+          {counsellorState === "sent" && t("chat.crisis.counsellorSent")}
+          {counsellorState === "failed" && t("chat.crisis.counsellorFailed")}
+        </p>
+      )}
       <p className="mt-1 text-xs text-[var(--muted)]">{t("chat.crisis.pinned")}</p>
     </section>
   );

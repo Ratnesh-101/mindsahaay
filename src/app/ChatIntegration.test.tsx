@@ -2,11 +2,10 @@ import React from "react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, fireEvent } from "@testing-library/react";
 import { MemoryRouter, Routes, Route } from "react-router";
-import { ChatRoute, DoctorsRoute, JournalRoute } from "./routes";
+import { ChatRoute, CrisisAccessRoute } from "./routes";
 import QueryProvider from "./providers/QueryProvider";
 import I18nProvider from "./providers/I18nProvider";
 import * as AuthModule from "./providers/AuthProvider";
-import * as DemoModule from "../features/auth/demoMode";
 import type { User } from "@supabase/supabase-js";
 
 // Mock the chat stream to render chip buttons immediately
@@ -26,14 +25,14 @@ describe("Chat Chip Callbacks & Route Integration", { timeout: 30000 }, () => {
   beforeEach(() => {
     vi.restoreAllMocks();
     localStorage.clear();
-    vi.spyOn(DemoModule, "isDemoModeActive").mockReturnValue(true);
 
-    const mockUser = { id: "user-test-uuid", email: "student@du.ac.in" } as User;
+    const mockUser = { id: "user-test-uuid", email: "student@university.ac.in", is_anonymous: false } as User;
     vi.spyOn(AuthModule, "useAuth").mockReturnValue({
       user: mockUser,
       session: null,
-      profile: { id: "user-test-uuid", role: "student", alias: "Aarav", locale: "en" },
+      profile: { id: "user-test-uuid", role: "student", alias: "Student", locale: "en" },
       role: "student",
+      isDemoUser: false,
       loading: false,
       error: null,
       signInWithEmail: vi.fn(),
@@ -52,7 +51,6 @@ describe("Chat Chip Callbacks & Route Integration", { timeout: 30000 }, () => {
               <Route path="/chat" element={<ChatRoute />} />
               <Route path="/crisis" element={<div>Safety Plan Editor Landed</div>} />
               <Route path="/doctors" element={<div>Doctors Directory Landed</div>} />
-              <Route path="/journal" element={<JournalRoute />} />
             </Routes>
           </MemoryRouter>
         </I18nProvider>
@@ -63,13 +61,11 @@ describe("Chat Chip Callbacks & Route Integration", { timeout: 30000 }, () => {
   it("opens the BreathingModal when the breathing exercise chip is clicked", async () => {
     renderWithRouter("/chat");
 
-    // The suggested chips in Chat: breathing, safety plan, booking
     const breathingChip = await screen.findByRole("button", { name: /breathing/i }, { timeout: 10000 });
     expect(breathingChip).toBeInTheDocument();
 
     fireEvent.click(breathingChip);
 
-    // Modal opens with 4-7-8 breathing exercise
     expect(await screen.findByRole("dialog", { name: /4-7-8/i }, { timeout: 10000 })).toBeInTheDocument();
   });
 
@@ -95,39 +91,36 @@ describe("Chat Chip Callbacks & Route Integration", { timeout: 30000 }, () => {
     expect(await screen.findByText("Doctors Directory Landed", {}, { timeout: 10000 })).toBeInTheDocument();
   });
 
-  it("renders a clear demo data state without errors for Doctors and Journal in demo mode without session", async () => {
-    // Test Doctors demo state
-    const { unmount } = render(
-      <QueryProvider>
-        <I18nProvider>
-          <MemoryRouter initialEntries={["/doctors"]}>
-            <Routes>
-              <Route path="/doctors" element={<DoctorsRoute />} />
-            </Routes>
-          </MemoryRouter>
-        </I18nProvider>
-      </QueryProvider>
-    );
+  it("keeps /crisis and 24/7 helplines reachable when signed out", async () => {
+    vi.spyOn(AuthModule, "useAuth").mockReturnValue({
+      user: null,
+      session: null,
+      profile: null,
+      role: null,
+      isDemoUser: false,
+      loading: false,
+      error: null,
+      signInWithEmail: vi.fn(),
+      signInWithGoogle: vi.fn(),
+      signOut: vi.fn(),
+      refreshProfile: vi.fn(),
+    });
 
-    expect(await screen.findByTestId("demo-data-notice", {}, { timeout: 10000 })).toBeInTheDocument();
-    expect(screen.getByText(/simulated consultation slots/i)).toBeInTheDocument();
-
-    unmount();
-
-    // Test Journal demo state
     render(
       <QueryProvider>
         <I18nProvider>
-          <MemoryRouter initialEntries={["/journal"]}>
+          <MemoryRouter initialEntries={["/crisis"]}>
             <Routes>
-              <Route path="/journal" element={<JournalRoute />} />
+              <Route path="/crisis" element={<CrisisAccessRoute />} />
             </Routes>
           </MemoryRouter>
         </I18nProvider>
       </QueryProvider>
     );
 
-    expect(await screen.findByTestId("demo-data-notice", {}, { timeout: 10000 })).toBeInTheDocument();
-    expect(screen.getByText(/viewing offline demo journal entries/i)).toBeInTheDocument();
+    expect(await screen.findByLabelText(/Call Tele-MANAS at 14416/i)).toHaveAttribute("href", "tel:14416");
+    expect(screen.getByLabelText(/Call KIRAN Helpline at 1800-599-0019/i)).toHaveAttribute("href", "tel:18005990019");
+    expect(screen.getByLabelText(/Dial Emergency 112/i)).toHaveAttribute("href", "tel:112");
+    expect(screen.getByTestId("plan-signed-out")).toBeInTheDocument();
   });
 });

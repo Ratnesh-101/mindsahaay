@@ -4,7 +4,6 @@ import { render, screen } from "@testing-library/react";
 import MoodCheckIn from "./MoodCheckIn";
 import QueryProvider from "../../app/providers/QueryProvider";
 import I18nProvider from "../../app/providers/I18nProvider";
-import * as DemoModule from "../auth/demoMode";
 import * as MoodsApi from "../../shared/lib/api/moods";
 import type { MoodEntry } from "../../shared/lib/api/moods";
 
@@ -22,7 +21,6 @@ function iso(daysAgo: number) {
 describe("MoodCheckIn demo-row labelling", () => {
   beforeEach(() => {
     vi.restoreAllMocks();
-    vi.spyOn(DemoModule, "isDemoModeActive").mockReturnValue(false);
     global.ResizeObserver = class ResizeObserver {
       observe() {}
       unobserve() {}

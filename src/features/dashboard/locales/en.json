@@ -20,6 +20,7 @@
   "takeScreening": "Take a 2-minute screening",
   "emptyStateTitle": "Welcome to your mindful space",
   "emptyStateDesc": "You haven't logged any check-ins yet. Take a moment to log how you feel today, or load sample data to preview features.",
+  "emptyStateDescAccount": "You haven't logged any check-ins yet. Take a moment to log how you feel today.",
   "logFirstCheckin": "Log your first check-in",
   "includesDemo": "Includes demo data",
   "moodRhythm": "Your mood rhythm",

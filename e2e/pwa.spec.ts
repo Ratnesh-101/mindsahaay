@@ -1,7 +1,7 @@
 import { test, expect, type Page } from "@playwright/test";
 
 // Runs only in the "pwa" project: a production build served by `vite preview` (port 5292),
-// built in demo mode with VITE_PWA_E2E=true so the service worker registers.
+// built with VITE_PWA_E2E=true so the service worker registers without needing a live backend.
 
 async function waitForActiveWorker(page: Page) {
   await page.evaluate(async () => {
@@ -83,12 +83,16 @@ test.describe("PWA shell", () => {
     expect(paths.some((u) => u.endsWith("/sw.js"))).toBe(false);
   });
 
-  test("crisis page reloads offline with the three helplines and the verified date", async ({ page, context }) => {
+  test("crisis page reloads signed out and offline with the three helplines and the verified date", async ({
+    page,
+    context,
+  }) => {
     await primeOnline(page);
     await context.setOffline(true);
     await page.reload();
 
     await expect(page.getByTestId("helplines-verified")).toContainText(/2026/);
+    await expect(page.getByTestId("plan-signed-out")).toBeVisible();
     await expect(page.locator('a[href="tel:14416"]').first()).toBeVisible();
     await expect(page.locator('a[href="tel:18005990019"]').first()).toBeVisible();
     await expect(page.locator('a[href="tel:112"]').first()).toBeVisible();

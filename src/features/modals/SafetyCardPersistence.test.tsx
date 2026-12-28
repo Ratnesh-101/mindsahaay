@@ -79,13 +79,21 @@ describe("Notification modal", () => {
     expect(screen.queryByText("No new notifications")).not.toBeInTheDocument();
   });
 
-  it("shows real reminders from the backend", async () => {
+  it("shows appointment, handoff_offer, risk_overdue, and checkback_want_to_talk notifications addressed only to the signed-in user", async () => {
     resetFake({
       notifications: [
         { id: "n1", user_id: "user-1", title: "Session tomorrow", body: "10 AM", type: "appointment_reminder", read: false, created_at: "2026-01-01T00:00:00Z" },
+        { id: "n2", user_id: "user-1", title: "Session Slot Offered", body: "Offer body", type: "handoff_offer", read: false, created_at: "2026-01-02T00:00:00Z" },
+        { id: "n3", user_id: "user-1", title: "Overdue Risk Event", body: "Overdue body", type: "risk_overdue", read: false, created_at: "2026-01-03T00:00:00Z" },
+        { id: "n4", user_id: "user-1", title: "Check-back response received", body: "Want to talk body", type: "checkback_want_to_talk", read: false, created_at: "2026-01-04T00:00:00Z" },
+        { id: "n5", user_id: "other-user", title: "Someone elses offer", body: "Should stay hidden", type: "handoff_offer", read: false, created_at: "2026-01-05T00:00:00Z" },
       ],
     });
     render(<NotificationModal onClose={() => undefined} />);
     expect(await screen.findByText("Session tomorrow")).toBeInTheDocument();
+    expect(screen.getByText("Session Slot Offered")).toBeInTheDocument();
+    expect(screen.getByText("Overdue Risk Event")).toBeInTheDocument();
+    expect(screen.getByText("Check-back response received")).toBeInTheDocument();
+    expect(screen.queryByText("Someone elses offer")).not.toBeInTheDocument();
   });
 });
