@@ -45,17 +45,27 @@ export const CrisisProtocolPayloadSchema = z.object({
 });
 export type CrisisProtocolPayload = z.infer<typeof CrisisProtocolPayloadSchema>;
 
+export const AssessmentSeveritySchema = z.enum([
+  "normal",
+  "minimal",
+  "mild",
+  "moderate",
+  "moderately severe",
+  "severe",
+]);
+export type AssessmentSeverity = z.infer<typeof AssessmentSeveritySchema>;
+
 export const AssessmentItemSchema = z.object({
   id: z.string(),
   student_id: z.string().optional(),
   instrument: AssessmentInstrumentSchema,
-  answers: z.array(z.number()),
+  answers: z.array(z.number()).optional(),
   total: z.number(),
-  severity: z.string(),
+  severity: AssessmentSeveritySchema,
   item9_flag: z.boolean().default(false),
   disclaimer: z.string().optional(),
   crisis: z.boolean().default(false),
-  crisisProtocol: CrisisProtocolPayloadSchema.optional(),
+  crisisProtocol: CrisisProtocolPayloadSchema.nullish(),
   completed_at: z.string().optional(),
   created_at: z.string().optional(),
   metadata: z.record(z.string(), z.unknown()).optional(),
@@ -66,13 +76,15 @@ export type AssessmentItem = z.infer<typeof AssessmentItemSchema>;
 
 export const AssessmentResponseSchema = z.object({
   success: z.boolean(),
-  assessment: AssessmentItemSchema,
+  assessment: AssessmentItemSchema.extend({
+    completed_at: z.string(),
+  }),
 });
 export type AssessmentResponse = z.infer<typeof AssessmentResponseSchema>;
 
 export interface LocalScoreResult {
   total: number;
-  severity: string;
+  severity: AssessmentSeverity;
   item9_flag: boolean;
   crisis: boolean;
   disclaimer: string;
@@ -168,10 +180,10 @@ export async function submitAssessment(input: AssessmentRequest): Promise<Assess
   const localScore = scoreAssessmentLocally(validated.data.instrument, validated.data.answers);
 
   const edgeUrl = getFunctionUrl("/assessments");
-  let edgeResponseData: AssessmentResponse | null = null;
+  let edgeResponse: Response | null = null;
 
   try {
-    const response = await fetch(edgeUrl, {
+    edgeResponse = await fetch(edgeUrl, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -179,19 +191,30 @@ export async function submitAssessment(input: AssessmentRequest): Promise<Assess
       },
       body: JSON.stringify(validated.data),
     });
-
-    if (response.ok) {
-      const json = await response.json();
-      const parsed = AssessmentResponseSchema.safeParse(json);
-      if (parsed.success) {
-        edgeResponseData = parsed.data;
-      }
-    }
   } catch {
     // Edge function unreachable; proceed to direct Supabase persistence
   }
 
-  if (edgeResponseData) {
+  if (edgeResponse) {
+    const json = await edgeResponse.json().catch(() => null);
+    if (!edgeResponse.ok) {
+      const errObj = json as { error?: string; code?: string } | null;
+      throw new ApiError(
+        errObj?.error || `Assessment submission failed with status ${edgeResponse.status}`,
+        edgeResponse.status,
+        errObj?.code,
+        { original: errObj },
+      );
+    }
+
+    const parsed = AssessmentResponseSchema.safeParse(json);
+    if (!parsed.success) {
+      throw new ValidationError("Assessment response did not match the expected contract", {
+        issues: parsed.error.issues,
+      });
+    }
+
+    const edgeResponseData = parsed.data;
     // Ensure safety rules: if local score detected item9_flag, guarantee it is reflected
     if (localScore.item9_flag) {
       edgeResponseData.assessment.item9_flag = true;
@@ -224,7 +247,8 @@ export async function submitAssessment(input: AssessmentRequest): Promise<Assess
     throw new ApiError(error.message, 500, error.code, { original: error });
   }
 
-  const resultAssessment: AssessmentItem = {
+  const completedAt = data.completed_at ?? new Date().toISOString();
+  const resultAssessment = {
     id: data.id,
     student_id: data.student_id,
     instrument: validated.data.instrument,
@@ -235,7 +259,7 @@ export async function submitAssessment(input: AssessmentRequest): Promise<Assess
     disclaimer: localScore.disclaimer,
     crisis: localScore.crisis,
     crisisProtocol: localScore.crisisProtocol,
-    completed_at: data.completed_at,
+    completed_at: completedAt,
     created_at: data.created_at,
   };
 

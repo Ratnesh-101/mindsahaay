@@ -123,14 +123,6 @@ describe("remoteSync", () => {
     await vi.waitFor(() => expect(serverRows()).toHaveLength(1));
   });
 
-  it("preview mode never syncs", { timeout: 60000 }, async () => {
-    sessionStorage.setItem("mindsahaay_demo_mode", "true");
-    await writeWorry();
-    await new Promise((r) => setTimeout(r, 50));
-    expect(rpcCalls).toHaveLength(0);
-    expect(getSyncSnapshot("cbt_worry").status).toBe("off");
-  });
-
   it("another device gets the data on unlock after the local copy is gone", { timeout: 90000 }, async () => {
     await writeWorry();
     await vi.waitFor(() => expect(serverRows()).toHaveLength(1));

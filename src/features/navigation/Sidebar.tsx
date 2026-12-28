@@ -1,6 +1,5 @@
 import React from "react";
 import Icon, { type IconName } from "../../shared/ui/Icon";
-import { isDemoModeActive, getDemoRole } from "../auth/demoMode";
 
 export interface NavItemConfig {
   id: string;
@@ -69,16 +68,11 @@ export default function Sidebar({
   userRole,
   role,
 }: SidebarProps) {
-  const effectiveRole = userRole ?? role ?? (isDemoModeActive() ? getDemoRole() : null);
+  const effectiveRole = userRole ?? role ?? null;
   const navItems = getNavItemsForRole(effectiveRole);
 
-  const handleNavClick = (id: string, path?: string) => {
+  const handleNavClick = (id: string) => {
     setActive(id);
-    if (path && typeof window !== "undefined" && window.location.pathname !== path) {
-      // If history is present, router will pick it up or pushState
-      window.history.pushState({}, "", path);
-      window.dispatchEvent(new PopStateEvent("popstate"));
-    }
   };
 
   return (
@@ -95,7 +89,7 @@ export default function Sidebar({
               key={item.id}
               type="button"
               className={isActive ? "nav-item active" : "nav-item"}
-              onClick={() => handleNavClick(item.id, item.path)}
+              onClick={() => handleNavClick(item.id)}
               aria-label={item.label}
               aria-current={isActive ? "page" : undefined}
             >

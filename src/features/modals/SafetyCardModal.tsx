@@ -39,11 +39,11 @@ export default function SafetyCardModal({ student, onClose }: SafetyCardModalPro
 
   const [showUnlockFlow, setShowUnlockFlow] = useState(false);
 
-  // In-memory anchor state
-  const [anchor1, setAnchor1] = useState(GENERIC_ANCHOR_1);
-  const [anchor2, setAnchor2] = useState(GENERIC_ANCHOR_2);
-  const [anchor3, setAnchor3] = useState(GENERIC_ANCHOR_3);
-  const [trustedFriend, setTrustedFriend] = useState(GENERIC_FRIEND);
+  // In-memory anchor state (starts empty; placeholders show examples)
+  const [anchor1, setAnchor1] = useState("");
+  const [anchor2, setAnchor2] = useState("");
+  const [anchor3, setAnchor3] = useState("");
+  const [trustedFriend, setTrustedFriend] = useState("");
   const [saved, setSaved] = useState(false);
   const [saveFailed, setSaveFailed] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -53,17 +53,16 @@ export default function SafetyCardModal({ student, onClose }: SafetyCardModalPro
     if (isUnlocked) {
       const cached = getSecureItemSync<SafetyCardData>("safety_card");
       if (cached.status === "unlocked" && cached.value) {
-        setAnchor1(cached.value.anchor1 || GENERIC_ANCHOR_1);
-        setAnchor2(cached.value.anchor2 || GENERIC_ANCHOR_2);
-        setAnchor3(cached.value.anchor3 || GENERIC_ANCHOR_3);
-        setTrustedFriend(cached.value.trustedFriend || GENERIC_FRIEND);
+        setAnchor1(cached.value.anchor1 || "");
+        setAnchor2(cached.value.anchor2 || "");
+        setAnchor3(cached.value.anchor3 || "");
+        setTrustedFriend(cached.value.trustedFriend || "");
       }
     } else {
-      // Revert to generic safe defaults when locked
-      setAnchor1(GENERIC_ANCHOR_1);
-      setAnchor2(GENERIC_ANCHOR_2);
-      setAnchor3(GENERIC_ANCHOR_3);
-      setTrustedFriend(GENERIC_FRIEND);
+      setAnchor1("");
+      setAnchor2("");
+      setAnchor3("");
+      setTrustedFriend("");
     }
   }, [isUnlocked, revision]);
 
@@ -141,9 +140,9 @@ export default function SafetyCardModal({ student, onClose }: SafetyCardModalPro
         <div className="card-anchors-section">
           <span className="card-section-label">MY 3 IMMEDIATE GROUNDING ANCHORS:</span>
           <ol className="anchors-list">
-            <li>{anchor1}</li>
-            <li>{anchor2}</li>
-            <li>{anchor3}</li>
+            <li>{isUnlocked ? anchor1 || "—" : GENERIC_ANCHOR_1}</li>
+            <li>{isUnlocked ? anchor2 || "—" : GENERIC_ANCHOR_2}</li>
+            <li>{isUnlocked ? anchor3 || "—" : GENERIC_ANCHOR_3}</li>
           </ol>
         </div>
 
@@ -163,7 +162,7 @@ export default function SafetyCardModal({ student, onClose }: SafetyCardModalPro
           </div>
           <div className="hotline-box friend">
             <span className="box-title">Trusted Peer / Emergency Contact</span>
-            <strong>{trustedFriend}</strong>
+            <strong>{isUnlocked ? trustedFriend || "—" : GENERIC_FRIEND}</strong>
           </div>
         </div>
       </div>

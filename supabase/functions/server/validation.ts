@@ -100,19 +100,56 @@ export const careShareSchema = z.object({
   expiresAt: z.string().datetime().optional(),
 });
 
-// Safety plan schema
-export const safetyPlanSchema = z.object({
-  warningSigns: z.array(z.string()).optional(),
-  copingStrategies: z.array(z.string()).optional(),
-  emergencyContacts: z
-    .array(
-      z.object({
-        name: z.string(),
-        relationship: z.string(),
-        phone: z.string(),
-      }),
-    )
-    .optional(),
-  safeEnvironments: z.array(z.string()).optional(),
-  reasonsToLive: z.array(z.string()).optional(),
+export const encryptedSafetyPlanEnvelopeSchema = z.object({
+  _isEncrypted: z.literal(true),
+  ciphertext: z.string().min(1),
+  iv: z.string().min(1),
+  salt: z.string().min(1),
 });
+
+export const professionalSupportItemSchema = z.object({
+  name: z.string(),
+  role: z.string(),
+  phone: z.string(),
+});
+
+// Safety plan schema (supports both plaintext fields + professionalSupport and encrypted envelope)
+export const safetyPlanSchema = z
+  .object({
+    warningSigns: z.array(z.string()).optional(),
+    copingStrategies: z.array(z.string()).optional(),
+    emergencyContacts: z
+      .array(
+        z.object({
+          name: z.string(),
+          relationship: z.string(),
+          phone: z.string(),
+        }),
+      )
+      .optional(),
+    safeEnvironments: z.array(z.string()).optional(),
+    reasonsToLive: z.array(z.string()).optional(),
+    professionalSupport: z
+      .union([z.array(professionalSupportItemSchema), encryptedSafetyPlanEnvelopeSchema])
+      .optional(),
+    isEncrypted: z.boolean().optional(),
+    _isEncrypted: z.boolean().optional(),
+    ciphertext: z.string().min(1).optional(),
+    iv: z.string().min(1).optional(),
+    salt: z.string().min(1).optional(),
+  })
+  .refine(
+    (data) => {
+      const wantsEncrypted = data.isEncrypted === true || data._isEncrypted === true;
+      if (!wantsEncrypted) return true;
+      const hasEnvelopeInProf =
+        data.professionalSupport &&
+        !Array.isArray(data.professionalSupport) &&
+        data.professionalSupport._isEncrypted === true;
+      const hasTopLevelCipher = Boolean(data.ciphertext && data.iv && data.salt);
+      return Boolean(hasEnvelopeInProf || hasTopLevelCipher);
+    },
+    {
+      message: "Encrypted safety plans must include ciphertext, iv, and salt (or an encrypted professionalSupport envelope).",
+    },
+  );

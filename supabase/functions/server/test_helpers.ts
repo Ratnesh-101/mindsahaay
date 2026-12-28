@@ -40,6 +40,7 @@ export interface RecordedCall {
   table: string;
   op: "select" | "insert" | "update" | "delete" | "upsert";
   payload?: any;
+  options?: any;
   filters: Array<[string, any]>;
 }
 
@@ -65,9 +66,10 @@ export function createFakeSupabase(
         call.payload = payload;
         return b;
       },
-      upsert: (payload: any) => {
+      upsert: (payload: any, options?: any) => {
         call.op = "upsert";
         call.payload = payload;
+        call.options = options;
         return b;
       },
       update: (payload: any) => {

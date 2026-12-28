@@ -91,7 +91,10 @@
       "personal_info": "Shares personal information",
       "spam": "Spam or advertising",
       "other": "Something else"
-    }
+    },
+    "demoDisabledReason": "Demo account: You can browse circles and read approved posts, but joining circles, posting, and reporting require a full student account.",
+    "demoJoinShort": "Joining and posting require a full student account.",
+    "demoPostDisabled": "Posting and reporting in circles are disabled in demo accounts. Sign in with a full student account to participate."
   },
   "moderation": {
     "title": "Moderator queue",

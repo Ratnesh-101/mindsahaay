@@ -16,6 +16,25 @@ import { redactPII } from "../_shared/pii.ts";
 // Minimal structural type of the Anthropic SDK client used here. Keeps this module free of
 // Deno-only specifiers (npm:) so it runs under Vitest in Node with an injected fake client.
 // The real client is wired in server/anthropic_client.ts.
+//
+// Environment:
+//   ANTHROPIC_MODEL  Optional override for the Anthropic model ID (defaults to DEFAULT_ANTHROPIC_MODEL).
+export const DEFAULT_ANTHROPIC_MODEL = "claude-opus-5-5";
+
+export function resolveAnthropicModel(
+  explicitModel?: string,
+  env?: (name: string) => string | undefined,
+): string {
+  const fromExplicit = explicitModel?.trim();
+  if (fromExplicit) return fromExplicit;
+  const fromEnv = env?.("ANTHROPIC_MODEL")?.trim();
+  if (fromEnv) return fromEnv;
+  const denoEnv = (globalThis as { Deno?: { env?: { get?: (name: string) => string | undefined } } }).Deno?.env;
+  const fromDeno = denoEnv?.get?.("ANTHROPIC_MODEL")?.trim();
+  if (fromDeno) return fromDeno;
+  return DEFAULT_ANTHROPIC_MODEL;
+}
+
 export interface AnthropicLike {
   messages: {
     create: (args: any) => Promise<any>;
@@ -83,6 +102,7 @@ export async function classifyRiskLevelDetailed(
   message: string,
   anthropicApiKey?: string,
   createClient?: AnthropicFactory,
+  model?: string,
 ): Promise<RiskClassification> {
   // 1. Fast deterministic check
   const lexiconResult = checkCrisisLexicon(message);
@@ -99,7 +119,7 @@ export async function classifyRiskLevelDetailed(
       if (!createClient) throw new Error("No Anthropic client factory configured");
       const client = createClient(anthropicApiKey);
       const response = await client.messages.create({
-        model: "claude-opus-5-5",
+        model: resolveAnthropicModel(model),
         max_tokens: 30,
         temperature: 0,
         system: "You are a crisis triage classifier for Indian students. Output exactly one word: 'crisis', 'moderate', 'low', or 'none'. 'crisis' = suicidal thoughts, self-harm, imminent violence. Otherwise assess emotional distress level.",
@@ -126,8 +146,9 @@ export async function classifyRiskLevel(
   message: string,
   anthropicApiKey?: string,
   createClient?: AnthropicFactory,
+  model?: string,
 ): Promise<"crisis" | "moderate" | "low" | "none"> {
-  return (await classifyRiskLevelDetailed(message, anthropicApiKey, createClient)).level;
+  return (await classifyRiskLevelDetailed(message, anthropicApiKey, createClient, model)).level;
 }
 
 /**
@@ -168,13 +189,15 @@ export async function streamMindMateCompanion(options: {
   message: string;
   history?: Array<{ role: "user" | "assistant"; content: string }>;
   apiKey?: string;
+  model?: string;
   createClient?: AnthropicFactory;
   onPreparing?: () => void;
   onChunk: (text: string) => void;
   onComplete: (fullText: string, metadata: CompanionMetadata) => void;
   onError: (err: Error) => void;
 }): Promise<void> {
-  const { message, history = [], apiKey, createClient, onPreparing, onChunk, onComplete, onError } = options;
+  const { message, history = [], apiKey, model, createClient, onPreparing, onChunk, onComplete, onError } = options;
+  const resolvedModel = resolveAnthropicModel(model);
 
   try {
     // 1. Pipeline Stage 1: Deterministic Lexicon Pre-Screen
@@ -199,7 +222,7 @@ export async function streamMindMateCompanion(options: {
     const { sanitized, hasRedactions } = redactPII(message);
 
     // 3. Pipeline Stage 3: Structured Risk Classifier & Routing
-    const { level: riskLevel, degraded } = await classifyRiskLevelDetailed(sanitized, apiKey, createClient);
+    const { level: riskLevel, degraded } = await classifyRiskLevelDetailed(sanitized, apiKey, createClient, resolvedModel);
     const resourcesFooter = riskLevel === "moderate" || degraded ? getSupportResourcesFooter() : "";
     if (riskLevel === "crisis") {
       const crisisTemplate = getCrisisResponseTemplate();
@@ -252,9 +275,9 @@ export async function streamMindMateCompanion(options: {
       content: sanitized,
     });
 
-    // Stream generation from Claude Opus 5.5 (buffered server-side to guarantee output guard runs before any text reaches student)
+    // Stream generation from configured Claude model (buffered server-side to guarantee output guard runs before any text reaches student)
     const stream = await client.messages.stream({
-      model: "claude-opus-5-5",
+      model: resolvedModel,
       max_tokens: 1024,
       temperature: 0.7,
       system: FROZEN_COMPANION_SYSTEM_PROMPT,

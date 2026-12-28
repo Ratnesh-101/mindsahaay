@@ -4,7 +4,6 @@ import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import Dashboard from "./Dashboard";
 import * as AuthProviderModule from "../../app/providers/AuthProvider";
-import * as DemoModeModule from "../auth/demoMode";
 import * as MoodsApi from "../../shared/lib/api/moods";
 import * as AssessmentsApi from "../../shared/lib/api/assessments";
 import * as DoctorsApi from "../doctors/api";
@@ -57,29 +56,40 @@ describe("Dashboard Main Screen Component", () => {
     );
   }
 
-  it("renders student greeting and daily mood options in demo mode", () => {
-    vi.spyOn(DemoModeModule, "isDemoModeActive").mockReturnValue(true);
-    vi.spyOn(DemoModeModule, "getDemoProfile").mockReturnValue({
-      id: "demo-id",
-      alias: "Aarav",
+  it("renders student greeting and daily mood options for an anonymous demo user and mounts DemoDataPanel", () => {
+    vi.spyOn(AuthProviderModule, "useAuth").mockReturnValue({
+      user: { id: "demo-id", is_anonymous: true } as unknown as AuthProviderModule.AuthContextValue["user"],
+      session: null,
+      profile: { id: "demo-id", alias: "Demo Guest", role: "student", locale: "en", is_anonymous: true },
       role: "student",
-      locale: "en",
+      isDemoUser: true,
+      loading: false,
+      error: null,
+      signInWithEmail: vi.fn(),
+      signInWithGoogle: vi.fn(),
+      signOut: vi.fn(),
+      refreshProfile: vi.fn(),
     });
+    vi.spyOn(MoodsApi, "useMoods").mockReturnValue({
+      data: [],
+      isLoading: false,
+    } as unknown as ReturnType<typeof MoodsApi.useMoods>);
 
     renderDashboard();
 
-    expect(screen.getByText(/Good morning, Aarav\./i)).toBeInTheDocument();
+    expect(screen.getByText(/Good morning, Demo Guest\./i)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Select mood: Great/i })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Select mood: Rough/i })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Demo data" })).toBeInTheDocument();
   });
 
-  it("saves selected mood via addMood when signed in as real user", async () => {
-    vi.spyOn(DemoModeModule, "isDemoModeActive").mockReturnValue(false);
+  it("saves selected mood via addMood when signed in as real user and hides DemoDataPanel", async () => {
     vi.spyOn(AuthProviderModule, "useAuth").mockReturnValue({
       user: { id: "student-1", email: "student@iitd.ac.in", user_metadata: { name: "Priya" } } as unknown as AuthProviderModule.AuthContextValue["user"],
       session: null,
       profile: { id: "student-1", alias: "Priya", role: "student", locale: "en" },
       role: "student",
+      isDemoUser: false,
       loading: false,
       error: null,
       signInWithEmail: vi.fn(),
@@ -221,7 +231,6 @@ describe("Dashboard Main Screen Component", () => {
   });
 
   it("handles honest mood save: shows queued notice when offline and successfully queued in outbox", async () => {
-    vi.spyOn(DemoModeModule, "isDemoModeActive").mockReturnValue(false);
     vi.spyOn(AuthProviderModule, "useAuth").mockReturnValue({
       user: { id: "student-1", email: "student@du.ac.in" } as unknown as AuthProviderModule.AuthContextValue["user"],
       session: null,
@@ -267,7 +276,6 @@ describe("Dashboard Main Screen Component", () => {
   });
 
   it("handles honest mood save: displays role=alert on failure and retains selection for retry", async () => {
-    vi.spyOn(DemoModeModule, "isDemoModeActive").mockReturnValue(false);
     vi.spyOn(AuthProviderModule, "useAuth").mockReturnValue({
       user: { id: "student-1", email: "student@du.ac.in" } as unknown as AuthProviderModule.AuthContextValue["user"],
       session: null,

@@ -83,6 +83,20 @@ const fakeSupabase = new FakeSupabaseClient();
 vi.mock("../supabase", () => ({
   supabase: {
     from: (table: string) => fakeSupabase.from(table),
+    auth: {
+      getSession: async () => ({
+        data: { session: { access_token: "test-token", user: { id: "test-user", user_metadata: {} } } },
+        error: null,
+      }),
+      getUser: async () => ({
+        data: { user: { id: "test-user", user_metadata: {} } },
+        error: null,
+      }),
+      updateUser: async () => ({
+        data: { user: { id: "test-user", user_metadata: {} } },
+        error: null,
+      }),
+    },
   },
 }));
 
@@ -100,7 +114,7 @@ beforeEach(async () => {
   fakeSupabase.reset();
   mockConsentsState = { crisis_intervention: true };
   localStorage.clear();
-  sessionStorage.setItem("mindsahaay_demo_mode", "true"); // the preview flag is session-scoped
+  sessionStorage.clear();
   lockVault();
   await clearAllOutboxDbs();
 });

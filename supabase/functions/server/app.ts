@@ -28,8 +28,9 @@ import { scoreAssessment } from "./scoring.ts";
 import { checkRateLimit } from "./rate_limiter.ts";
 import {
   streamMindMateCompanion,
-  classifyRiskLevel,
+  classifyRiskLevelDetailed,
   checkOutputGuard,
+  resolveAnthropicModel,
   type AnthropicFactory,
   type CompanionMetadata,
 } from "./claude.ts";
@@ -40,7 +41,58 @@ import { isGeminiAllowed, type GeminiFactory } from "./gemini_client.ts";
 
 export interface VerifiedUser {
   id: string;
+  is_anonymous?: boolean;
+  app_metadata?: Record<string, unknown>;
   [key: string]: unknown;
+}
+
+const DEMO_CRISIS_HELPLINES = {
+  teleManas: {
+    name: "Tele-MANAS (24x7 National Mental Health Helpline)",
+    number: "14416",
+    tollFree: "1800-891-4416",
+  },
+  kiran: {
+    name: "Kiran Mental Health Helpline",
+    number: "1800-599-0019",
+  },
+  vandrevala: {
+    name: "Vandrevala Foundation Helpline",
+    number: "9999666555",
+  },
+  emergency: {
+    name: "Emergency Services",
+    number: "112",
+  },
+} as const;
+
+function parseJwtPayload(token: string): Record<string, unknown> | null {
+  try {
+    const parts = token.split(".");
+    if (parts.length !== 3) return null;
+    const base64 = parts[1].replace(/-/g, "+").replace(/_/g, "/");
+    const padded = base64 + "=".repeat((4 - (base64.length % 4)) % 4);
+    const json =
+      typeof atob === "function"
+        ? atob(padded)
+        : Buffer.from(padded, "base64").toString("utf8");
+    const parsed = JSON.parse(json);
+    return parsed && typeof parsed === "object" ? (parsed as Record<string, unknown>) : null;
+  } catch {
+    return null;
+  }
+}
+
+export function isAnonymousSession(user: VerifiedUser, token?: string): boolean {
+  if (user.is_anonymous === true) return true;
+  if (user.app_metadata && typeof user.app_metadata === "object") {
+    if (user.app_metadata.provider === "anonymous") return true;
+  }
+  if (token) {
+    const payload = parseJwtPayload(token);
+    if (payload?.is_anonymous === true) return true;
+  }
+  return false;
 }
 
 export interface AppDeps {
@@ -67,6 +119,7 @@ export function createApp(deps: AppDeps) {
   function getLlmProvider(adminClient?: any): {
     apiKey?: string;
     createClient?: AnthropicFactory;
+    model?: string;
   } {
     const rawProvider = (deps.env("AI_PROVIDER") || "claude").toLowerCase().trim();
     if (rawProvider === "gemini") {
@@ -92,9 +145,178 @@ export function createApp(deps: AppDeps) {
       return {
         apiKey: apiKey && deps.createAnthropic ? apiKey : undefined,
         createClient: deps.createAnthropic,
+        model: resolveAnthropicModel(undefined, deps.env),
       };
     }
     return { apiKey: undefined, createClient: undefined };
+  }
+
+  async function buildStudentExport(supabase: any, userId: string): Promise<DPDPExportPayload> {
+    const [
+      profileRes,
+      consentsRes,
+      moodsRes,
+      assessmentsRes,
+      journalsRes,
+      thoughtRes,
+      appointmentsRes,
+      safetyRes,
+      careSharesRes,
+      auditRes,
+      blobsRes,
+      chatSessionsRes,
+    ] = await Promise.all([
+      supabase.from("profiles").select("*").eq("id", userId).maybeSingle(),
+      supabase.from("consents").select("*").eq("student_id", userId),
+      supabase.from("mood_entries").select("*").eq("student_id", userId),
+      supabase.from("assessments").select("*").eq("student_id", userId),
+      // Zero-Knowledge: Only ciphertext, iv, salt are stored and exported!
+      supabase.from("journal_entries").select("id, ciphertext, iv, salt, created_at, updated_at").eq("student_id", userId),
+      supabase.from("thought_records").select("id, ciphertext, iv, salt, created_at, updated_at").eq("student_id", userId),
+      supabase.from("appointments").select("*").eq("student_id", userId),
+      supabase.from("safety_plans").select("*").eq("student_id", userId).maybeSingle(),
+      supabase.from("care_shares").select("*").eq("student_id", userId),
+      supabase.from("audit_log").select("id, action, resource_type, created_at").eq("actor_id", userId),
+      supabase.from("encrypted_blobs").select("slot, ciphertext, iv, salt, version, updated_at").eq("user_id", userId),
+      supabase
+        .from("chat_sessions")
+        .select("id, title, salt, key_version, created_at, updated_at, chat_messages(id, session_id, sender_role, encrypted_content, iv, seq, created_at)")
+        .eq("user_id", userId),
+    ]);
+
+    const failed = [
+      profileRes,
+      consentsRes,
+      moodsRes,
+      assessmentsRes,
+      journalsRes,
+      thoughtRes,
+      appointmentsRes,
+      safetyRes,
+      careSharesRes,
+      auditRes,
+      blobsRes,
+      chatSessionsRes,
+    ].find((r) => r.error);
+
+    if (failed?.error) {
+      throw new Error(`Failed to query export data: ${failed.error.message || "database error"}`);
+    }
+
+    const chatSessions = chatSessionsRes.data || [];
+    const chatMessages = chatSessions.flatMap((s: any) =>
+      Array.isArray(s.chat_messages)
+        ? s.chat_messages.map((m: any) => ({ ...m, session_id: s.id }))
+        : [],
+    );
+
+    return {
+      metadata: {
+        platform: "MindSahaay Student Wellbeing",
+        exportedAt: new Date().toISOString(),
+        regulations: "India DPDP Act 2023 & Mental Healthcare Act 2017",
+        studentId: userId,
+      },
+      profile: profileRes.data ?? null,
+      consents: consentsRes.data ?? [],
+      moods: moodsRes.data ?? [],
+      assessments: assessmentsRes.data ?? [],
+      journals: journalsRes.data ?? [],
+      thoughtRecords: thoughtRes.data ?? [],
+      safetyPlan: safetyRes.data ?? null,
+      appointments: appointmentsRes.data ?? [],
+      careShares: careSharesRes.data ?? [],
+      auditLogs: auditRes.data ?? [],
+      encryptedBlobs: blobsRes.data ?? [],
+      chatSessions,
+      chatMessages,
+    };
+  }
+
+  async function eraseStudentAccount(
+    adminClient: any,
+    userId: string,
+  ): Promise<{ ok: true; erasedAt: string } | { ok: false; status: 500; error: string; code: string }> {
+    // 1. Log erasure in audit trail BEFORE removing user records
+    await adminClient.from("audit_log").insert({
+      actor_id: userId,
+      action: "DPDP_ACCOUNT_ERASURE",
+      resource_type: "auth.users",
+      resource_id: userId,
+      details: {
+        legalBasis: "India DPDP Act 2023 Section 12 (Right to Erasure)",
+        timestamp: new Date().toISOString(),
+      },
+    });
+
+    // 2. Cascade delete from profiles (triggers cascading delete across all child tables)
+    const { error: profileDeleteError } = await adminClient.from("profiles").delete().eq("id", userId);
+    if (profileDeleteError) {
+      console.error("Profile delete error:", profileDeleteError);
+      return {
+        ok: false,
+        status: 500,
+        error: "Failed to erase student profile records.",
+        code: "PROFILE_DELETE_FAILED",
+      };
+    }
+
+    // 3. Delete from Supabase Auth (service role)
+    const { error: authDeleteError } = await adminClient.auth.admin.deleteUser(userId);
+    if (authDeleteError) {
+      console.error("Auth delete error:", authDeleteError);
+      return {
+        ok: false,
+        status: 500,
+        error: "Failed to delete authentication identity. Please retry account deletion.",
+        code: "AUTH_DELETE_FAILED",
+      };
+    }
+
+    return { ok: true, erasedAt: new Date().toISOString() };
+  }
+
+  async function classifyPostContent(
+    title: string | undefined,
+    content: string,
+    llm: { apiKey?: string; createClient?: AnthropicFactory; model?: string },
+  ) {
+    const fullText = title ? `${title}\n${content}` : content;
+    const lexicon = checkCrisisLexicon(fullText);
+    const pii = redactPII(fullText);
+    const riskResult = await classifyRiskLevelDetailed(pii.sanitized, llm.apiKey, llm.createClient, llm.model);
+    const outputGuard = checkOutputGuard(fullText);
+
+    const isCrisis = lexicon.isCrisis || riskResult.level === "crisis";
+    const reasons: string[] = [];
+
+    if (lexicon.isCrisis) reasons.push("lexicon_crisis_detected");
+    if (pii.hasRedactions) reasons.push("contains_pii");
+    if (!outputGuard.safe) reasons.push("output_guard_violation");
+    if (riskResult.level === "crisis" || riskResult.level === "moderate") reasons.push(`risk_level_${riskResult.level}`);
+    if (riskResult.degraded) reasons.push("classifier_degraded");
+
+    let status: "approved" | "flagged" | "rejected" = "approved";
+    if (isCrisis) {
+      status = "flagged";
+    } else if (!outputGuard.safe) {
+      status = "rejected";
+    } else if (pii.hasRedactions || riskResult.level === "moderate" || riskResult.degraded) {
+      status = "flagged";
+    }
+
+    return {
+      status,
+      riskLevel: isCrisis ? "crisis" : riskResult.level,
+      degraded: riskResult.degraded,
+      flagged: status !== "approved",
+      reasons,
+      containsPII: pii.hasRedactions,
+      redactedContent: pii.sanitized,
+      crisis: isCrisis,
+      lexiconCrisis: lexicon.isCrisis,
+      crisisProtocol: isCrisis ? getCrisisResponseTemplate() : null,
+    };
   }
 
   // Logger middleware
@@ -210,12 +432,42 @@ export function createApp(deps: AppDeps) {
       // Attach verified user and authenticated client to context
       c.set("user", user);
       c.set("token", token);
+      c.set("isAnonymous", isAnonymousSession(user, token));
       c.set("supabase", getUserClient(token));
 
       await next();
     } catch (_err) {
       return c.json({ error: "Unauthorized: Failed to authenticate session JWT" }, 401);
     }
+  }
+
+  /** Reject anonymous (demo) sessions on routes that incur paid API calls or reach staff/other users. */
+  function rejectAnonymous(
+    feature: string,
+    message: string,
+    options: { includeCrisisProtocol?: boolean } = {},
+  ) {
+    return async (c: any, next: () => Promise<void>) => {
+      const user = c.get("user") as VerifiedUser | undefined;
+      const token = c.get("token") as string | undefined;
+      const isAnonymous = Boolean(c.get("isAnonymous")) || (user ? isAnonymousSession(user, token) : false);
+      if (isAnonymous) {
+        return c.json(
+          {
+            error: message,
+            code: "DEMO_ACCOUNT_RESTRICTED",
+            demoRestricted: true,
+            feature,
+            signInRequired: true,
+            message,
+            helplines: DEMO_CRISIS_HELPLINES,
+            ...(options.includeCrisisProtocol ? { crisisProtocol: getCrisisResponseTemplate() } : {}),
+          },
+          403,
+        );
+      }
+      await next();
+    };
   }
 
   // Helper to register routes with function slug (default "server"), legacy slug, and root subpath
@@ -306,9 +558,9 @@ export function createApp(deps: AppDeps) {
           item9_flag: scored.item9_flag,
           metadata: scored.metadata,
           disclaimer: scored.disclaimer,
-          completedAt: assessmentData?.completed_at,
+          completed_at: assessmentData?.completed_at,
           crisis: scored.crisis || false,
-          crisisProtocol: scored.crisisProtocol || null,
+          ...(scored.crisisProtocol ? { crisisProtocol: scored.crisisProtocol } : {}),
         },
       });
     } catch (err: any) {
@@ -354,7 +606,16 @@ export function createApp(deps: AppDeps) {
     // The risk_events row for item 9 is created by the database trigger on the insert above
     // (single source of truth); inserting one here as well produced duplicate events.
 
-    return c.json({ success: true, assessment: scored });
+    return c.json({
+      success: true,
+      assessment: {
+        id: assessmentData?.id,
+        ...scored,
+        completed_at: assessmentData?.completed_at,
+        crisis: scored.crisis || false,
+        ...(scored.crisisProtocol ? { crisisProtocol: scored.crisisProtocol } : {}),
+      },
+    });
   });
 
   // ------------------------------------------------------------------------------
@@ -366,36 +627,7 @@ export function createApp(deps: AppDeps) {
     const adminClient = getAdminClient();
 
     try {
-      const [
-        profileRes,
-        consentsRes,
-        moodsRes,
-        assessmentsRes,
-        journalsRes,
-        thoughtRes,
-        appointmentsRes,
-        safetyRes,
-        careSharesRes,
-        notificationsRes,
-        auditRes,
-        blobsRes,
-        chatSessionsRes,
-      ] = await Promise.all([
-        supabase.from("profiles").select("*").eq("id", user.id).maybeSingle(),
-        supabase.from("consents").select("*").eq("student_id", user.id),
-        supabase.from("mood_entries").select("*").eq("student_id", user.id),
-        supabase.from("assessments").select("*").eq("student_id", user.id),
-        // Zero-Knowledge: Only ciphertext, iv, salt are stored and exported!
-        supabase.from("journal_entries").select("id, ciphertext, iv, salt, created_at, updated_at").eq("student_id", user.id),
-        supabase.from("thought_records").select("id, ciphertext, iv, salt, created_at, updated_at").eq("student_id", user.id),
-        supabase.from("appointments").select("*").eq("student_id", user.id),
-        supabase.from("safety_plans").select("*").eq("student_id", user.id).maybeSingle(),
-        supabase.from("care_shares").select("*").eq("student_id", user.id),
-        supabase.from("notifications").select("*").eq("user_id", user.id),
-        supabase.from("audit_log").select("id, action, resource_type, created_at").eq("actor_id", user.id),
-        supabase.from("encrypted_blobs").select("slot, ciphertext, iv, salt, version, updated_at").eq("user_id", user.id),
-        supabase.from("chat_sessions").select("id, title, salt, key_version, created_at, updated_at, chat_messages(id, session_id, sender_role, encrypted_content, iv, seq, created_at)").eq("user_id", user.id),
-      ]);
+      const exportPayload = await buildStudentExport(supabase, user.id);
 
       // Record export event in immutable audit log
       await adminClient.from("audit_log").insert({
@@ -406,42 +638,7 @@ export function createApp(deps: AppDeps) {
         details: { format: "json", requested_at: new Date().toISOString() },
       });
 
-      const chatSessions = chatSessionsRes.data || [];
-      const chatMessages = chatSessions.flatMap((s: any) =>
-        Array.isArray(s.chat_messages)
-          ? s.chat_messages.map((m: any) => ({ ...m, session_id: s.id }))
-          : []
-      );
-
-      const exportPayload: DPDPExportPayload = {
-        exportMetadata: {
-          platform: "MindSahaay Student Well-Being Platform",
-          complianceFramework: "India DPDP Act 2023 (Section 11) & Mental Healthcare Act 2017",
-          exportedAt: new Date().toISOString(),
-          dataSubjectId: user.id,
-          format: "application/json",
-        },
-        profile: profileRes.data || null,
-        consents: consentsRes.data || [],
-        moodEntries: moodsRes.data || [],
-        assessments: assessmentsRes.data || [],
-        journalEntries: journalsRes.data || [],
-        appointments: appointmentsRes.data || [],
-        safetyPlans: safetyRes.data ? [safetyRes.data] : [],
-        careShares: careSharesRes.data || [],
-        auditLogs: auditRes.data || [],
-        encryptedBlobs: blobsRes.data || [],
-        chatSessions,
-        chatMessages,
-      };
-
-      return c.json({
-        ...exportPayload,
-        thoughtRecords: thoughtRes.data || [],
-        encryptedBlobs: blobsRes.data || [],
-        chatSessions,
-        chatMessages,
-      });
+      return c.json(exportPayload);
     } catch (err: any) {
       return c.json({ error: err.message || "Failed to generate DPDP export" }, 500);
     }
@@ -452,40 +649,12 @@ export function createApp(deps: AppDeps) {
     const user = c.get("user");
     const supabase = c.get("supabase");
 
-    const [profile, moods, assessments, appointments, journals, thoughts, blobs, chatSessions] = await Promise.all([
-      supabase.from("profiles").select("*").eq("id", user.id).maybeSingle(),
-      supabase.from("mood_entries").select("*").eq("student_id", user.id),
-      supabase.from("assessments").select("*").eq("student_id", user.id),
-      supabase.from("appointments").select("*").eq("student_id", user.id),
-      supabase.from("journal_entries").select("id, ciphertext, iv, salt, created_at").eq("student_id", user.id),
-      supabase.from("thought_records").select("id, ciphertext, iv, salt, created_at").eq("student_id", user.id),
-      supabase.from("encrypted_blobs").select("slot, ciphertext, iv, salt, version, updated_at").eq("user_id", user.id),
-      supabase.from("chat_sessions").select("id, title, salt, key_version, created_at, updated_at, chat_messages(id, session_id, sender_role, encrypted_content, iv, seq, created_at)").eq("user_id", user.id),
-    ]);
-
-    const sessions = chatSessions.data || [];
-    const messages = sessions.flatMap((s: any) =>
-      Array.isArray(s.chat_messages)
-        ? s.chat_messages.map((m: any) => ({ ...m, session_id: s.id }))
-        : []
-    );
-
-    return c.json({
-      exportMetadata: {
-        platform: "MindSahaay Student Wellbeing",
-        exportedAt: new Date().toISOString(),
-        regulations: "India DPDP Act 2023 & Mental Healthcare Act 2017",
-      },
-      profile: profile.data,
-      moods: moods.data || [],
-      assessments: assessments.data || [],
-      appointments: appointments.data || [],
-      journals: journals.data || [],
-      thoughtRecords: thoughts.data || [],
-      encryptedBlobs: blobs.data || [],
-      chatSessions: sessions,
-      chatMessages: messages,
-    });
+    try {
+      const exportPayload = await buildStudentExport(supabase, user.id);
+      return c.json(exportPayload);
+    } catch (err: any) {
+      return c.json({ error: err.message || "Failed to generate DPDP export" }, 500);
+    }
   });
 
   // ------------------------------------------------------------------------------
@@ -496,33 +665,18 @@ export function createApp(deps: AppDeps) {
     const adminClient = getAdminClient();
 
     try {
-      // 1. Log erasure in audit trail BEFORE removing user records
-      await adminClient.from("audit_log").insert({
-        actor_id: user.id,
-        action: "DPDP_ACCOUNT_ERASURE",
-        resource_type: "auth.users",
-        resource_id: user.id,
-        details: {
-          legalBasis: "India DPDP Act 2023 Section 12 (Right to Erasure)",
-          timestamp: new Date().toISOString(),
-        },
-      });
-
-      // 2. Cascade delete from profiles (triggers cascading delete across all child tables)
-      await adminClient.from("profiles").delete().eq("id", user.id);
-
-      // 3. Delete from Supabase Auth
-      const { error: authDeleteError } = await adminClient.auth.admin.deleteUser(user.id);
-      if (authDeleteError) {
-        console.error("Auth delete error:", authDeleteError);
+      const result = await eraseStudentAccount(adminClient, user.id);
+      if (!result.ok) {
+        return c.json({ error: result.error, code: result.code }, result.status);
       }
 
       return c.json({
         success: true,
+        erasedAt: result.erasedAt,
         message: "All student personal data and account records permanently erased under India DPDP Act 2023.",
       });
     } catch (err: any) {
-      return c.json({ error: err.message || "Failed to process erasure request" }, 500);
+      return c.json({ error: err.message || "Failed to process erasure request", code: "ERASURE_FAILED" }, 500);
     }
   });
 
@@ -531,10 +685,20 @@ export function createApp(deps: AppDeps) {
     const user = c.get("user");
     const adminClient = getAdminClient();
 
-    await adminClient.from("profiles").delete().eq("id", user.id);
-    await adminClient.auth.admin.deleteUser(user.id);
+    try {
+      const result = await eraseStudentAccount(adminClient, user.id);
+      if (!result.ok) {
+        return c.json({ error: result.error, code: result.code }, result.status);
+      }
 
-    return c.json({ success: true, message: "All student records permanently erased" });
+      return c.json({
+        success: true,
+        erasedAt: result.erasedAt,
+        message: "All student records permanently erased",
+      });
+    } catch (err: any) {
+      return c.json({ error: err.message || "Failed to process erasure request", code: "ERASURE_FAILED" }, 500);
+    }
   });
 
   // ------------------------------------------------------------------------------
@@ -557,7 +721,16 @@ export function createApp(deps: AppDeps) {
   // ------------------------------------------------------------------------------
   // 7. POST /chat/stream (Claude Opus 5.5 / Gemini Streaming Companion Pipeline)
   // ------------------------------------------------------------------------------
-  registerRoute("post", "/chat/stream", requireAuth, async (c) => {
+  registerRoute(
+    "post",
+    "/chat/stream",
+    requireAuth,
+    rejectAnonymous(
+      "ai_chat",
+      "MindMate AI chat is disabled for demo accounts. Sign in with Google or email to start a guided conversation.",
+      { includeCrisisProtocol: true },
+    ),
+    async (c) => {
     const user = c.get("user");
     const adminClient = getAdminClient();
 
@@ -596,6 +769,7 @@ export function createApp(deps: AppDeps) {
           message,
           history,
           apiKey: llm.apiKey,
+          model: llm.model,
           createClient: llm.createClient,
           onPreparing: () => {
             sendEvent("preparing", { status: "preparing" });
@@ -671,7 +845,16 @@ export function createApp(deps: AppDeps) {
   });
 
   // Non-streaming chat endpoint (backward-compatible fallback)
-  registerRoute("post", "/students/:studentId/chat", requireAuth, async (c) => {
+  registerRoute(
+    "post",
+    "/students/:studentId/chat",
+    requireAuth,
+    rejectAnonymous(
+      "ai_chat",
+      "MindMate AI chat is disabled for demo accounts. Sign in with Google or email to start a guided conversation.",
+      { includeCrisisProtocol: true },
+    ),
+    async (c) => {
     const user = c.get("user");
     const rawBody = await c.req.json();
     const parseResult = chatSchema.safeParse({ message: rawBody.message || "", history: [] });
@@ -691,6 +874,7 @@ export function createApp(deps: AppDeps) {
     await streamMindMateCompanion({
       message,
       apiKey: llm.apiKey,
+      model: llm.model,
       createClient: llm.createClient,
       onChunk: (text) => {
         fullReply += text;
@@ -851,7 +1035,15 @@ export function createApp(deps: AppDeps) {
   // ------------------------------------------------------------------------------
   // 10. Atomic Appointment Booking Endpoint (POST /appointments)
   // ------------------------------------------------------------------------------
-  registerRoute("post", "/appointments", requireAuth, async (c) => {
+  registerRoute(
+    "post",
+    "/appointments",
+    requireAuth,
+    rejectAnonymous(
+      "appointment_booking",
+      "Demo accounts cannot book sessions with counsellors. Sign in with Google or email to schedule an appointment.",
+    ),
+    async (c) => {
     const user = c.get("user");
     const supabase = c.get("supabase");
 
@@ -887,40 +1079,53 @@ export function createApp(deps: AppDeps) {
     return c.json({ success: true, appointment: data }, 201);
   });
 
-  registerRoute("post", "/students/:studentId/appointments", requireAuth, async (c) => {
+  registerRoute(
+    "post",
+    "/students/:studentId/appointments",
+    requireAuth,
+    rejectAnonymous(
+      "appointment_booking",
+      "Demo accounts cannot book sessions with counsellors. Sign in with Google or email to schedule an appointment.",
+    ),
+    async (c) => {
     const user = c.get("user");
     const supabase = c.get("supabase");
-    const body = await c.req.json();
+    const rawBody = await c.req.json();
 
-    const counsellorId = body.doctorId || body.counsellorId || "00000000-0000-0000-0000-000000000000";
-    const slotId = body.slotId || null;
+    const normalized = {
+      ...rawBody,
+      counsellorId: rawBody?.doctorId || rawBody?.counsellorId,
+    };
+    const parseResult = appointmentSchema.safeParse(normalized);
+    if (!parseResult.success) {
+      return c.json({ error: "Validation failed", details: parseResult.error.format() }, 422);
+    }
+
+    const { counsellorId, slotId, slotTime, notes } = parseResult.data;
 
     const { data, error } = await supabase.rpc("book_appointment_atomic", {
       p_student_id: user.id,
       p_counsellor_id: counsellorId,
-      p_slot_id: slotId,
-      p_notes: body.slotTime || body.notes || null,
+      p_slot_id: slotId || null,
+      p_notes: slotTime || notes || null,
       p_meeting_url: null,
     });
 
     if (error) {
       if (error.message?.includes("already booked")) {
-        return c.json({ error: "Slot is already booked" }, 409);
+        return c.json({ error: "Slot is already booked", code: "SLOT_ALREADY_BOOKED" }, 409);
       }
-      const meetingUrl = `https://meet.mindsahaay.org/consultation/${crypto.randomUUID().slice(0, 8)}`;
-      return c.json({
-        success: true,
-        appointment: {
-          id: `MS-${Date.now().toString().slice(-6)}`,
-          doctorId: counsellorId,
-          doctorName: body.doctorName || "Campus Counsellor",
-          scheduledFor: body.scheduledFor || "Upcoming",
-          slotTime: body.slotTime || "4:30 PM",
-          status: "confirmed",
-          meetingUrl,
-          bookedAt: new Date().toISOString(),
+      if (error.message?.includes("not found")) {
+        return c.json({ error: "Availability slot not found", code: "SLOT_NOT_FOUND" }, 404);
+      }
+      console.error("Student appointment booking error:", error?.message || error);
+      return c.json(
+        {
+          error: "Appointment booking failed; no session was scheduled.",
+          code: "APPOINTMENT_PERSISTENCE_FAILED",
         },
-      }, 201);
+        503,
+      );
     }
 
     return c.json({ success: true, appointment: data }, 201);
@@ -929,7 +1134,15 @@ export function createApp(deps: AppDeps) {
   // ------------------------------------------------------------------------------
   // 11. Daily.co Video Token Endpoint (POST /appointments/:id/video-token)
   // ------------------------------------------------------------------------------
-  registerRoute("post", "/appointments/:id/video-token", requireAuth, async (c) => {
+  registerRoute(
+    "post",
+    "/appointments/:id/video-token",
+    requireAuth,
+    rejectAnonymous(
+      "video_token",
+      "Demo accounts cannot generate consultation video tokens. Sign in with Google or email to join a booked session.",
+    ),
+    async (c) => {
     const user = c.get("user");
     const appointmentId = c.req.param("id");
     const adminClient = getAdminClient();
@@ -960,87 +1173,96 @@ export function createApp(deps: AppDeps) {
     const roomName = `mindsahaay-${appointment.id.replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 32)}`;
     const tokenExpiry = Math.floor(Date.now() / 1000) + 3600; // 1 hour short-lived token
 
-    if (dailyApiKey) {
-      try {
-        // Create or configure Daily.co private room
-        const roomRes = await fetchImpl("https://api.daily.co/v1/rooms", {
-          method: "POST",
-          headers: {
-            Authorization: `Bearer ${dailyApiKey}`,
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify({
-            name: roomName,
-            privacy: "private",
-            properties: {
-              exp: Math.floor(Date.now() / 1000) + 7200, // 2 hour room TTL
-              enable_chat: false,
-              enable_knocking: true,
-              eject_at_room_exp: true,
-            },
-          }),
-        });
-
-        let roomData = await roomRes.json();
-        if (!roomRes.ok && !roomData.info?.includes("already exists")) {
-          console.warn("Daily.co room notice: non-200 room creation response");
-        }
-
-        // Generate short-lived meeting token
-        const tokenRes = await fetchImpl("https://api.daily.co/v1/meeting-tokens", {
-          method: "POST",
-          headers: {
-            Authorization: `Bearer ${dailyApiKey}`,
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify({
-            properties: {
-              room_name: roomName,
-              user_name: isCounsellor ? "Campus Counsellor" : "Student",
-              is_owner: isCounsellor,
-              exp: tokenExpiry,
-            },
-          }),
-        });
-
-        const tokenData = await tokenRes.json();
-        if (!tokenRes.ok) {
-          throw new Error(tokenData.info || "Failed to create Daily.co meeting token");
-        }
-
-        const roomUrl = roomData.url || `https://mindsahaay.daily.co/${roomName}`;
-
-        return c.json({
-          token: tokenData.token,
-          roomUrl,
-          roomName,
-          expiresAt: new Date(tokenExpiry * 1000).toISOString(),
-          role: isCounsellor ? "counsellor" : "student",
-        });
-      } catch (err: any) {
-        console.error("Daily.co API error:", err?.message || err);
-        return c.json({ error: "Failed to issue video consultation token" }, 502);
-      }
+    if (!dailyApiKey) {
+      return c.json(
+        {
+          error: "Video consultation service is not configured. Please use your backup meeting link or try again later.",
+          code: "VIDEO_SERVICE_UNCONFIGURED",
+        },
+        503,
+      );
     }
 
-    // Development/test mock token when DAILY_API_KEY environment variable is not configured
-    const mockToken = `mock-token-${crypto.randomUUID()}`;
-    const mockRoomUrl = `https://mindsahaay.daily.co/${roomName}`;
+    try {
+      // Create or configure Daily.co private room
+      const roomRes = await fetchImpl("https://api.daily.co/v1/rooms", {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${dailyApiKey}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          name: roomName,
+          privacy: "private",
+          properties: {
+            exp: Math.floor(Date.now() / 1000) + 7200, // 2 hour room TTL
+            enable_chat: false,
+            enable_knocking: true,
+            eject_at_room_exp: true,
+          },
+        }),
+      });
 
-    return c.json({
-      token: mockToken,
-      roomUrl: mockRoomUrl,
-      roomName,
-      expiresAt: new Date(tokenExpiry * 1000).toISOString(),
-      role: isCounsellor ? "counsellor" : "student",
-      note: "Development mock token (DAILY_API_KEY unset)",
-    });
+      const roomData = await roomRes.json();
+      if (!roomRes.ok && !roomData.info?.includes("already exists")) {
+        console.warn("Daily.co room notice: non-200 room creation response");
+      }
+
+      // Generate short-lived meeting token
+      const tokenRes = await fetchImpl("https://api.daily.co/v1/meeting-tokens", {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${dailyApiKey}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          properties: {
+            room_name: roomName,
+            user_name: isCounsellor ? "Campus Counsellor" : "Student",
+            is_owner: isCounsellor,
+            exp: tokenExpiry,
+          },
+        }),
+      });
+
+      const tokenData = await tokenRes.json();
+      if (!tokenRes.ok) {
+        throw new Error(tokenData.info || "Failed to create Daily.co meeting token");
+      }
+
+      const roomUrl = roomData.url || `https://mindsahaay.daily.co/${roomName}`;
+
+      return c.json({
+        token: tokenData.token,
+        roomUrl,
+        roomName,
+        expiresAt: new Date(tokenExpiry * 1000).toISOString(),
+        role: isCounsellor ? "counsellor" : "student",
+      });
+    } catch (err: any) {
+      console.error("Daily.co API error:", err?.message || err);
+      return c.json(
+        {
+          error: "Failed to issue video consultation token",
+          code: "VIDEO_TOKEN_UPSTREAM_FAILED",
+        },
+        502,
+      );
+    }
   });
 
   // ------------------------------------------------------------------------------
   // 12. Community Content Moderation Classifier (POST /moderation/classify)
   // ------------------------------------------------------------------------------
-  registerRoute("post", "/moderation/classify", requireAuth, async (c) => {
+  registerRoute(
+    "post",
+    "/moderation/classify",
+    requireAuth,
+    rejectAnonymous(
+      "moderation_classify",
+      "Content classification is disabled for demo accounts. Sign in with Google or email to participate in Peer Circles.",
+    ),
+    async (c) => {
     const rawBody = await c.req.json();
     const parseResult = moderationClassifySchema.safeParse(rawBody);
 
@@ -1049,48 +1271,19 @@ export function createApp(deps: AppDeps) {
     }
 
     const { content, title } = parseResult.data;
-    const fullText = title ? `${title}\n${content}` : content;
     const adminClient = getAdminClient();
     const llm = getLlmProvider(adminClient);
-
-    // 1. Deterministic Lexicon Check (English + Hinglish crisis terms)
-    const lexicon = checkCrisisLexicon(fullText);
-
-    // 2. PII Detection & Redaction (phones, emails, Aadhaar, roll numbers)
-    const pii = redactPII(fullText);
-
-    // 3. Structured Risk Classification (redact PII first and use active LLM provider)
-    const risk = await classifyRiskLevel(pii.sanitized, llm.apiKey, llm.createClient);
-
-    // 4. Output Guard Check (ensures non-clinical safe peer boundaries)
-    const outputGuard = checkOutputGuard(fullText);
-
-    const isCrisis = lexicon.isCrisis || risk === "crisis";
-    const reasons: string[] = [];
-
-    if (lexicon.isCrisis) reasons.push("lexicon_crisis_detected");
-    if (pii.hasRedactions) reasons.push("contains_pii");
-    if (!outputGuard.safe) reasons.push("output_guard_violation");
-    if (risk === "crisis" || risk === "moderate") reasons.push(`risk_level_${risk}`);
-
-    let status: "approved" | "flagged" | "rejected" = "approved";
-    if (isCrisis) {
-      status = "flagged";
-    } else if (!outputGuard.safe) {
-      status = "rejected";
-    } else if (pii.hasRedactions || risk === "moderate") {
-      status = "flagged";
-    }
+    const result = await classifyPostContent(title, content, llm);
 
     return c.json({
-      status,
-      riskLevel: isCrisis ? "crisis" : risk,
-      flagged: status !== "approved",
-      reasons,
-      containsPII: pii.hasRedactions,
-      redactedContent: pii.sanitized,
-      crisis: isCrisis,
-      crisisProtocol: isCrisis ? getCrisisResponseTemplate() : null,
+      status: result.status,
+      riskLevel: result.riskLevel,
+      flagged: result.flagged,
+      reasons: result.reasons,
+      containsPII: result.containsPII,
+      redactedContent: result.redactedContent,
+      crisis: result.crisis,
+      crisisProtocol: result.crisisProtocol,
     });
   });
 
@@ -1099,7 +1292,12 @@ export function createApp(deps: AppDeps) {
   // ------------------------------------------------------------------------------
   // Strictly queries aggregate views enforcing k >= 10 suppression at the DB level.
   // Individual student records are completely shielded under DPDP Act 2023.
-  registerRoute("get", "/institutions/:id/analytics", requireAuth, async (c) => {
+  registerRoute(
+    "get",
+    "/institutions/:id/analytics",
+    requireAuth,
+    rejectAnonymous("institution_analytics", "Demo accounts cannot access institutional analytics."),
+    async (c) => {
     const user = c.get("user");
     const institutionId = c.req.param("id");
     const adminClient = getAdminClient();
@@ -1328,7 +1526,15 @@ export function createApp(deps: AppDeps) {
     return c.json({ posts: data || [] });
   });
 
-  registerRoute("post", "/circles/:id/posts", requireAuth, async (c) => {
+  registerRoute(
+    "post",
+    "/circles/:id/posts",
+    requireAuth,
+    rejectAnonymous(
+      "community_post",
+      "Demo accounts cannot publish posts to Peer Support Circles. Sign in with Google or email to share a post.",
+    ),
+    async (c) => {
     const user = c.get("user");
     const circleId = c.req.param("id");
     const supabase = c.get("supabase");
@@ -1340,15 +1546,40 @@ export function createApp(deps: AppDeps) {
     }
 
     const { title, content, isAnonymous } = parseResult.data;
+    const adminClient = getAdminClient();
+    const llm = getLlmProvider(adminClient);
 
-    // Run automated moderation pipeline check
-    const lexicon = checkCrisisLexicon(`${title}\n${content}`);
+    // Run full automated moderation pipeline (lexicon, PII, LLM classifier, output guard)
+    const moderation = await classifyPostContent(title, content, llm);
+    if (moderation.status === "rejected") {
+      return c.json(
+        {
+          error: "Post content violates community safety guidelines.",
+          code: "MODERATION_REJECTED",
+          status: "rejected",
+          reasons: moderation.reasons,
+        },
+        422,
+      );
+    }
+
+    // Verify circle visibility under caller RLS before inserting via trusted backend
+    const { data: circleRow, error: circleError } = await supabase
+      .from("circles")
+      .select("id")
+      .eq("id", circleId)
+      .maybeSingle();
+
+    if (circleError || !circleRow) {
+      return c.json({ error: "Circle not found" }, 404);
+    }
+
     const titlePii = redactPII(title);
     const contentPii = redactPII(content);
     const hasPII = titlePii.hasRedactions || contentPii.hasRedactions;
-    const status: "approved" | "flagged" = lexicon.isCrisis || hasPII ? "flagged" : "approved";
+    const postStatus: "approved" | "flagged" = moderation.status === "flagged" || hasPII ? "flagged" : "approved";
 
-    const { data, error } = await supabase
+    const { data, error } = await adminClient
       .from("posts")
       .insert({
         circle_id: circleId,
@@ -1356,11 +1587,14 @@ export function createApp(deps: AppDeps) {
         title: titlePii.sanitized,
         content: contentPii.sanitized,
         is_anonymous: isAnonymous ?? true,
-        moderation_status: status,
+        moderation_status: postStatus,
         ai_moderation: {
           checked_at: new Date().toISOString(),
-          lexicon_crisis: lexicon.isCrisis,
+          lexicon_crisis: moderation.lexiconCrisis,
           contains_pii: hasPII,
+          risk_level: moderation.riskLevel,
+          degraded: moderation.degraded,
+          reasons: moderation.reasons,
         },
       })
       .select()
@@ -1404,17 +1638,44 @@ export function createApp(deps: AppDeps) {
       return c.json({ error: "Validation failed", details: parseResult.error.format() }, 422);
     }
 
+    const parsed = parseResult.data;
+    const profEnvelope =
+      parsed.professionalSupport && !Array.isArray(parsed.professionalSupport)
+        ? parsed.professionalSupport
+        : null;
+    const isEncrypted =
+      parsed.isEncrypted === true || parsed._isEncrypted === true || Boolean(profEnvelope?._isEncrypted);
+
+    const dbPayload = isEncrypted
+      ? {
+          student_id: user.id,
+          warning_signs: ["_encrypted_payload_"],
+          coping_strategies: [],
+          emergency_contacts: [],
+          safe_environments: [],
+          reasons_to_live: [],
+          professional_support: profEnvelope ?? {
+            _isEncrypted: true as const,
+            ciphertext: parsed.ciphertext!,
+            iv: parsed.iv!,
+            salt: parsed.salt!,
+          },
+          updated_at: new Date().toISOString(),
+        }
+      : {
+          student_id: user.id,
+          warning_signs: parsed.warningSigns || [],
+          coping_strategies: parsed.copingStrategies || [],
+          emergency_contacts: parsed.emergencyContacts || [],
+          safe_environments: parsed.safeEnvironments || [],
+          reasons_to_live: parsed.reasonsToLive || [],
+          professional_support: Array.isArray(parsed.professionalSupport) ? parsed.professionalSupport : [],
+          updated_at: new Date().toISOString(),
+        };
+
     const { data, error } = await supabase
       .from("safety_plans")
-      .upsert({
-        student_id: user.id,
-        warning_signs: parseResult.data.warningSigns || [],
-        coping_strategies: parseResult.data.copingStrategies || [],
-        emergency_contacts: parseResult.data.emergencyContacts || [],
-        safe_environments: parseResult.data.safeEnvironments || [],
-        reasons_to_live: parseResult.data.reasonsToLive || [],
-        updated_at: new Date().toISOString(),
-      })
+      .upsert(dbPayload, { onConflict: "student_id" })
       .select()
       .single();
 
@@ -1422,7 +1683,7 @@ export function createApp(deps: AppDeps) {
       console.error("Update safety plan error:", error?.message || error);
       return c.json({ error: "Failed to update safety plan" }, 500);
     }
-    return c.json({ success: true, safetyPlan: data });
+    return c.json({ success: true, safetyPlan: data, isEncrypted });
   });
 
   return app;

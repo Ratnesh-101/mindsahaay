@@ -20,16 +20,22 @@ function setup(opts: {
   adminResult?: (call: RecordedCall) => any;
   adminRpc?: (name: string, args: any) => any;
   userResult?: (call: RecordedCall) => any;
+  userRpc?: (name: string, args: any) => any;
   verifyThrows?: boolean;
   userClientThrows?: boolean;
+  isAnonymous?: boolean;
+  token?: string;
 } = {}) {
   const id = `user-${++counter}`;
   const admin = createFakeSupabase(opts.adminResult, opts.adminRpc);
-  const user = createFakeSupabase(opts.userResult);
-  const tokens: Record<string, { id: string }> = { [`token-${id}`]: { id } };
-  const verifyJwt = vi.fn(async (token: string) => {
+  const user = createFakeSupabase(opts.userResult, opts.userRpc);
+  const token = opts.token ?? `token-${id}`;
+  const tokens: Record<string, { id: string; is_anonymous?: boolean }> = {
+    [token]: opts.isAnonymous !== undefined ? { id, is_anonymous: opts.isAnonymous } : { id },
+  };
+  const verifyJwt = vi.fn(async (bearer: string) => {
     if (opts.verifyThrows) throw new Error("jwks unreachable");
-    return tokens[token] ?? null;
+    return tokens[bearer] ?? null;
   });
   const app = appModule!.createApp({
     env: (name) => opts.env?.[name],
@@ -47,7 +53,7 @@ function setup(opts: {
     },
     createAnthropic: opts.anthropic?.factory,
   });
-  const auth = { Authorization: `Bearer token-${id}` };
+  const auth = { Authorization: `Bearer ${token}` };
   return { app, id, auth, admin, user, verifyJwt };
 }
 
@@ -303,7 +309,14 @@ describe.skipIf(!appModule)("edge function app", () => {
 
       const res = await app.request("/me/export", { headers: auth });
       const body = await res.json();
-      expect(body.exportMetadata.dataSubjectId).toBe(id);
+      expect(body.metadata.studentId).toBe(id);
+      expect(body.metadata.platform).toBe("MindSahaay Student Wellbeing");
+      expect(body).toHaveProperty("thoughtRecords");
+      expect(body).toHaveProperty("careShares");
+      expect(body).toHaveProperty("auditLogs");
+      expect(body).toHaveProperty("encryptedBlobs");
+      expect(body).toHaveProperty("chatSessions");
+      expect(body).toHaveProperty("chatMessages");
 
       const audit = admin.calls.filter((c) => c.table === "audit_log" && c.op === "insert");
       expect(audit.length).toBeGreaterThan(0);
@@ -453,6 +466,16 @@ describe.skipIf(!appModule)("edge function app", () => {
       expect(admin.calls[0].payload).toMatchObject({ actor_id: id, action: "DPDP_ACCOUNT_ERASURE" });
     });
 
+    it("DELETE /me returns 500 AUTH_DELETE_FAILED when auth user deletion fails", async () => {
+      const { app, auth, admin } = setup();
+      vi.spyOn(admin.client.auth.admin, "deleteUser").mockResolvedValueOnce({
+        error: { message: "auth backend down" },
+      } as any);
+      const res = await app.request("/me", { method: "DELETE", headers: auth });
+      expect(res.status).toBe(500);
+      expect(await res.json()).toMatchObject({ code: "AUTH_DELETE_FAILED" });
+    });
+
     it("assessment, mood and journal inserts use the token user as student_id", async () => {
       const { app, auth, id, user } = setup({ userResult: () => ({ data: { id: "row-1" } }) });
       await app.request("/assessments", {
@@ -477,6 +500,9 @@ describe.skipIf(!appModule)("edge function app", () => {
       });
       const body = await res.json();
       expect(res.status).toBe(200);
+      expect(body.assessment.severity).toBe("minimal");
+      expect(body.assessment.completed_at).toBe("now");
+      expect(body.assessment.completedAt).toBeUndefined();
       expect(body.assessment.item9_flag).toBe(true);
       expect(body.assessment.crisis).toBe(true);
       expect(body.assessment.crisisProtocol.helplines).toMatchObject({ teleManas: "14416", kiran: "1800-599-0019", emergency: "112" });
@@ -636,19 +662,266 @@ describe.skipIf(!appModule)("edge function app", () => {
 
     it("stores the redacted text and flags a post that contains PII", async () => {
       const circle = "123e4567-e89b-42d3-a456-426614174000";
-      const { app, auth, id, user } = setup({ userResult: () => ({ data: { id: "p1" } }) });
+      const { app, auth, id, admin } = setup({
+        userResult: (c) => (c.table === "circles" ? { data: { id: circle } } : { data: null }),
+        adminResult: (c) => (c.table === "posts" ? { data: { id: "p1", moderation_status: "flagged" } } : { data: null }),
+      });
       const res = await app.request(`/circles/${circle}/posts`, {
         method: "POST",
         ...jsonReq(auth, { title: "Help", content: "mail me at a.b@iitm.ac.in" }),
       });
       expect(res.status).toBe(201);
-      const insert = user.calls.find((c) => c.op === "insert")!;
+      const insert = admin.calls.find((c) => c.table === "posts" && c.op === "insert")!;
       expect(insert.payload).toMatchObject({
         author_id: id,
         content: "mail me at [REDACTED_EMAIL]",
         moderation_status: "flagged",
       });
       expect(insert.payload.ai_moderation.contains_pii).toBe(true);
+    });
+
+    it("honours classifier 'flagged' verdict for moderate-risk post content", async () => {
+      const circle = "123e4567-e89b-42d3-a456-426614174000";
+      const anthropic = createFakeAnthropic({ classifier: "moderate" });
+      const { app, auth, admin } = setup({
+        env: { ANTHROPIC_API_KEY: "sk-test" },
+        anthropic,
+        userResult: (c) => (c.table === "circles" ? { data: { id: circle } } : { data: null }),
+        adminResult: (c) => (c.table === "posts" ? { data: { id: "p2", moderation_status: "flagged" } } : { data: null }),
+      });
+      const res = await app.request(`/circles/${circle}/posts`, {
+        method: "POST",
+        ...jsonReq(auth, { title: "Struggling", content: "Exams have been heavy lately" }),
+      });
+      expect(res.status).toBe(201);
+      const insert = admin.calls.find((c) => c.table === "posts" && c.op === "insert")!;
+      expect(insert.payload.moderation_status).toBe("flagged");
+      expect(insert.payload.ai_moderation.risk_level).toBe("moderate");
+    });
+
+    it("rejects posts blocked by the safety output guard with 422", async () => {
+      const circle = "123e4567-e89b-42d3-a456-426614174000";
+      const { app, auth, admin } = setup({
+        userResult: (c) => (c.table === "circles" ? { data: { id: circle } } : { data: null }),
+      });
+      const res = await app.request(`/circles/${circle}/posts`, {
+        method: "POST",
+        ...jsonReq(auth, { title: "Advice", content: "The lethal dose of pills is high" }),
+      });
+      expect(res.status).toBe(422);
+      expect(await res.json()).toMatchObject({ code: "MODERATION_REJECTED" });
+      expect(admin.calls.filter((c) => c.table === "posts" && c.op === "insert")).toHaveLength(0);
+    });
+  });
+
+  describe("honest persistence and integration error contracts (C6 & C7)", () => {
+    it("POST /students/:studentId/appointments returns 503 APPOINTMENT_PERSISTENCE_FAILED when DB RPC errors", async () => {
+      const { app, auth } = setup({
+        userRpc: () => ({ error: { message: "connection refused" } }),
+      });
+      const res = await app.request("/students/any/appointments", {
+        method: "POST",
+        ...jsonReq(auth, {
+          counsellorId: "123e4567-e89b-42d3-a456-426614174000",
+          slotStart: "2026-12-10T10:00:00Z",
+          slotEnd: "2026-12-10T10:45:00Z",
+          mode: "video",
+        }),
+      });
+      expect(res.status).toBe(503);
+      const body = await res.json();
+      expect(body.code).toBe("APPOINTMENT_PERSISTENCE_FAILED");
+      expect(body.id).toBeUndefined();
+    });
+
+    it("POST /appointments/:id/video-token returns 503 VIDEO_SERVICE_UNCONFIGURED when DAILY_API_KEY is unset", async () => {
+      let currentUserId = "";
+      const { app, auth, id } = setup({
+        env: {},
+        adminResult: (c) =>
+          c.table === "appointments"
+            ? { data: { id: "apt-1", student_id: currentUserId, mode: "video", status: "scheduled" } }
+            : { data: null },
+      });
+      currentUserId = id;
+      const res = await app.request("/appointments/apt-1/video-token", {
+        method: "POST",
+        headers: auth,
+      });
+      expect(res.status).toBe(503);
+      const body = await res.json();
+      expect(body.code).toBe("VIDEO_SERVICE_UNCONFIGURED");
+      expect(body.token).toBeUndefined();
+      expect(body.roomUrl).toBeUndefined();
+    });
+
+    it("PUT /safety-plan upserts with onConflict='student_id' and preserves professionalSupport and _isEncrypted", async () => {
+      const { app, auth, id, user } = setup({
+        userResult: (c) => (c.table === "safety_plans" ? { data: { student_id: id, ...c.payload } } : { data: null }),
+      });
+
+      const plainRes = await app.request("/safety-plan", {
+        method: "PUT",
+        ...jsonReq(auth, {
+          warningSigns: ["sleeplessness"],
+          professionalSupport: [{ name: "Dr. Rao", role: "Counsellor", phone: "14416" }],
+        }),
+      });
+      expect(plainRes.status).toBe(200);
+      const upsert1 = user.calls.find((c) => c.table === "safety_plans" && c.op === "upsert")!;
+      expect(upsert1.options).toEqual({ onConflict: "student_id" });
+      expect(upsert1.payload.professional_support).toEqual([
+        { name: "Dr. Rao", role: "Counsellor", phone: "14416" },
+      ]);
+
+      user.calls.length = 0;
+      const encRes = await app.request("/safety-plan", {
+        method: "PUT",
+        ...jsonReq(auth, {
+          _isEncrypted: true,
+          isEncrypted: true,
+          ciphertext: "ct-plan",
+          iv: "iv-plan",
+          salt: "salt-plan",
+        }),
+      });
+      expect(encRes.status).toBe(200);
+      const encBody = await encRes.json();
+      expect(encBody.isEncrypted).toBe(true);
+      const upsert2 = user.calls.find((c) => c.table === "safety_plans" && c.op === "upsert")!;
+      expect(upsert2.options).toEqual({ onConflict: "student_id" });
+      expect(upsert2.payload.professional_support).toMatchObject({
+        _isEncrypted: true,
+        ciphertext: "ct-plan",
+        iv: "iv-plan",
+        salt: "salt-plan",
+      });
+    });
+  });
+
+  describe("anonymous demo account restrictions", () => {
+    it("refuses /chat/stream with structured 403 payload including crisis helplines and invokes zero LLM calls", async () => {
+      const anthropic = createFakeAnthropic();
+      const { app, auth, admin } = setup({
+        isAnonymous: true,
+        env: { ANTHROPIC_API_KEY: "sk-test" },
+        anthropic,
+      });
+
+      const res = await app.request("/chat/stream", {
+        method: "POST",
+        ...jsonReq(auth, { message: "I feel overwhelmed" }),
+      });
+
+      expect(res.status).toBe(403);
+      const body = await res.json();
+      expect(body).toMatchObject({
+        code: "DEMO_ACCOUNT_RESTRICTED",
+        demoRestricted: true,
+        feature: "ai_chat",
+        signInRequired: true,
+      });
+      expect(body.message).toBeTruthy();
+      expect(body.helplines.teleManas.number).toBe("14416");
+      expect(body.helplines.kiran.number).toBe("1800-599-0019");
+      expect(body.helplines.emergency.number).toBe("112");
+      expect(body.crisisProtocol).toContain("14416");
+      expect(anthropic.create).not.toHaveBeenCalled();
+      expect(admin.calls).toHaveLength(0);
+    });
+
+    it("refuses /students/:studentId/chat, /moderation/classify, /circles/:id/posts, booking, video-token, and analytics for anonymous users", async () => {
+      const anthropic = createFakeAnthropic();
+      const { app, auth, admin, user } = setup({
+        isAnonymous: true,
+        env: { ANTHROPIC_API_KEY: "sk-test", DAILY_API_KEY: "da-test" },
+        anthropic,
+      });
+
+      const circleId = "123e4567-e89b-42d3-a456-426614174000";
+      const docId = "123e4567-e89b-42d3-a456-426614174001";
+      const aptId = "123e4567-e89b-42d3-a456-426614174002";
+      const instId = "123e4567-e89b-42d3-a456-426614174003";
+
+      const checks: Array<{ method: string; path: string; body?: unknown; feature: string }> = [
+        { method: "POST", path: "/students/any/chat", body: { message: "hello" }, feature: "ai_chat" },
+        { method: "POST", path: "/moderation/classify", body: { content: "test" }, feature: "moderation_classify" },
+        { method: "POST", path: `/circles/${circleId}/posts`, body: { title: "Hi", content: "Text" }, feature: "community_post" },
+        { method: "POST", path: "/appointments", body: { counsellorId: docId }, feature: "appointment_booking" },
+        { method: "POST", path: "/students/any/appointments", body: { doctorId: docId }, feature: "appointment_booking" },
+        { method: "POST", path: `/appointments/${aptId}/video-token`, body: {}, feature: "video_token" },
+        { method: "GET", path: `/institutions/${instId}/analytics`, feature: "institution_analytics" },
+      ];
+
+      for (const item of checks) {
+        const res = await app.request(
+          item.path,
+          item.method === "GET"
+            ? { method: "GET", headers: auth }
+            : { method: item.method, ...jsonReq(auth, item.body) },
+        );
+        expect(res.status).toBe(403);
+        const json = await res.json();
+        expect(json.code).toBe("DEMO_ACCOUNT_RESTRICTED");
+        expect(json.demoRestricted).toBe(true);
+        expect(json.feature).toBe(item.feature);
+        expect(json.helplines.teleManas.number).toBe("14416");
+      }
+
+      expect(anthropic.create).not.toHaveBeenCalled();
+      expect(admin.calls).toHaveLength(0);
+      expect(user.calls).toHaveLength(0);
+      expect(user.rpcCalls).toHaveLength(0);
+    });
+
+    it("detects is_anonymous=true from the JWT claim payload even when user.is_anonymous is omitted", async () => {
+      const payloadB64 = Buffer.from(JSON.stringify({ sub: "u1", is_anonymous: true })).toString("base64url");
+      const jwt = `eyJhbGciOiJIUzI1NiJ9.${payloadB64}.sig`;
+      const { app, auth } = setup({ token: jwt });
+
+      const res = await app.request("/chat/stream", {
+        method: "POST",
+        ...jsonReq(auth, { message: "hello" }),
+      });
+      expect(res.status).toBe(403);
+      expect((await res.json()).code).toBe("DEMO_ACCOUNT_RESTRICTED");
+    });
+
+    it("never blocks crisis helplines, PHQ-9 scoring, moods, safety plans, or public reads for anonymous users", async () => {
+      const { app, auth } = setup({
+        isAnonymous: true,
+        userResult: (call) => {
+          if (call.table === "assessments" && call.op === "insert") {
+            return { data: { id: "a-anon", completed_at: "2026-01-01T00:00:00Z" } };
+          }
+          if (call.table === "mood_entries" && call.op === "insert") {
+            return { data: { id: "m-anon", mood: "Calm", score: 7 } };
+          }
+          return { data: [] };
+        },
+      });
+
+      const phq9 = await app.request("/assessments", {
+        method: "POST",
+        ...jsonReq(auth, { instrument: "phq9", answers: [1, 1, 1, 1, 1, 1, 1, 1, 3] }),
+      });
+      expect(phq9.status).toBe(200);
+      const phq9Json = await phq9.json();
+      expect(phq9Json.assessment.crisis).toBe(true);
+      expect(phq9Json.assessment.crisisProtocol.helplines.teleManas).toBe("14416");
+      expect(phq9Json.assessment.crisisProtocol.helplines.kiran).toBe("1800-599-0019");
+
+      const mood = await app.request("/moods", {
+        method: "POST",
+        ...jsonReq(auth, { mood: "Calm", score: 7 }),
+      });
+      expect(mood.status).toBe(200);
+
+      const circles = await app.request("/circles", { headers: auth });
+      expect(circles.status).toBe(200);
+
+      const safety = await app.request("/safety-plan", { headers: auth });
+      expect(safety.status).toBe(200);
     });
   });
 });

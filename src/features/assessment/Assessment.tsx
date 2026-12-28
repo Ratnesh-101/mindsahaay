@@ -8,12 +8,11 @@ import {
   useSubmitAssessment,
   scoreAssessmentLocally,
   type AssessmentInstrument,
-  type AssessmentItem,
 } from "../../shared/lib/api/assessments";
 import { PHQ4_DISCLAIMER } from "../../domain/scoring/phq4";
 import { PHQ9_DISCLAIMER } from "../../domain/scoring/phq9";
 import { GAD7_DISCLAIMER } from "../../domain/scoring/gad7";
-import { isDemoModeActive } from "../auth/demoMode";
+import { isAnonymousSession, useOptionalAuth } from "../../app/providers/AuthProvider";
 
 const PHQ4_QUESTIONS = [
   { sub: "GAD-2 Anxiety", text: "Feeling nervous, anxious, or on edge" },
@@ -51,6 +50,30 @@ const ANSWER_OPTIONS = [
   { label: "Nearly every day", score: 3 },
 ];
 
+export type CanonicalSeverity =
+  | "normal"
+  | "minimal"
+  | "mild"
+  | "moderate"
+  | "moderately severe"
+  | "severe";
+
+/**
+ * Normalises severity labels across local domain scorers (lowercase bands) and backend
+ * scoring responses (e.g. "Minimal or None", "Moderately Severe", "Minimal anxiety")
+ * into canonical bands. Checks "moderately severe" before "moderate"/"severe".
+ */
+export function normalizeSeverityBand(raw: string): CanonicalSeverity {
+  const normalized = raw.trim().toLowerCase().replace(/[_-]+/g, " ").replace(/\s+/g, " ");
+  if (normalized === "normal" || normalized.startsWith("normal ")) return "normal";
+  if (normalized.includes("moderately severe")) return "moderately severe";
+  if (normalized.includes("severe")) return "severe";
+  if (normalized.includes("moderate")) return "moderate";
+  if (normalized.includes("mild")) return "mild";
+  if (normalized.includes("minimal") || normalized === "none") return "minimal";
+  return "moderate";
+}
+
 interface AssessmentProps {
   studentId?: string;
   goDoctors?: () => void;
@@ -77,24 +100,24 @@ export default function Assessment({
   const { data: dbHistory, isError: historyFailed, refetch: refetchHistory } = useAssessments();
   const submitMutation = useSubmitAssessment();
   const { t: tc } = useTranslation(CONTENT_NS);
-  // Whether the finished screening really reached the backend. "preview" = offline preview, never saved.
-  const [saveState, setSaveState] = useState<"idle" | "saving" | "saved" | "failed" | "preview">("idle");
+  const isDemoUser = isAnonymousSession(useOptionalAuth());
+  const [saveState, setSaveState] = useState<"idle" | "saving" | "saved" | "failed">("idle");
   const [pending, setPending] = useState<{ instrument: AssessmentInstrument; answers: number[] } | null>(null);
 
-  // The preview starts empty too: no invented past screenings, ever.
-  const [demoHistory, setDemoHistory] = useState<AssessmentItem[]>([]);
-
-  const isDemo = isDemoModeActive();
-  const history = isDemo ? demoHistory : (dbHistory ?? []);
+  const history = dbHistory ?? [];
 
   /** Sends the answers to the backend and records, truthfully, whether it was confirmed. */
   const persist = async (inst: AssessmentInstrument, finalAnswers: number[]) => {
     setPending({ instrument: inst, answers: finalAnswers });
     setSaveState("saving");
     try {
-      await submitMutation.mutateAsync({ instrument: inst, answers: finalAnswers });
+      const response = await submitMutation.mutateAsync({ instrument: inst, answers: finalAnswers });
       setSaveState("saved");
       setPending(null);
+      const serverSeverity = response?.assessment?.severity;
+      if (typeof serverSeverity === "string" && serverSeverity.trim().length > 0) {
+        setCompletedResult((prev) => (prev ? { ...prev, severity: serverSeverity } : prev));
+      }
     } catch {
       setSaveState("failed");
     }
@@ -141,24 +164,7 @@ export default function Assessment({
         setShowItem9Crisis(true);
       }
 
-      // Persist to backend or demo store
-      if (!isDemo) {
-        void persist(instrument, nextAnswers);
-      } else {
-        setSaveState("preview");
-        const newHistItem: AssessmentItem = {
-          id: `demo-eval-${Date.now()}`,
-          instrument,
-          answers: nextAnswers,
-          total: scored.total,
-          severity: scored.severity,
-          item9_flag: scored.item9_flag,
-          disclaimer: scored.disclaimer,
-          crisis: scored.crisis,
-          completed_at: new Date().toISOString(),
-        };
-        setDemoHistory((prev) => [newHistItem, ...prev]);
-      }
+      void persist(instrument, nextAnswers);
     }
   };
 
@@ -248,7 +254,13 @@ export default function Assessment({
             </button>
 
             {goDoctors && (
-              <button type="button" className="outline-btn" onClick={goDoctors}>
+              <button
+                type="button"
+                className="outline-btn"
+                disabled={isDemoUser}
+                aria-describedby={isDemoUser ? "assessment-demo-counsellor-note" : undefined}
+                onClick={goDoctors}
+              >
                 Connect With Campus Counsellor
               </button>
             )}
@@ -262,6 +274,11 @@ export default function Assessment({
               Continue to assessment summary
             </button>
           </div>
+          {isDemoUser && goDoctors && (
+            <p id="assessment-demo-counsellor-note" className="muted" style={{ fontSize: 13, marginTop: 10 }}>
+              Demo accounts cannot message or book campus counsellors. Please call Tele-MANAS 14416, KIRAN 1800-599-0019, or 112 above.
+            </p>
+          )}
 
           <div
             className="privacy-note"
@@ -286,8 +303,13 @@ export default function Assessment({
   // 2. COMPLETED ASSESSMENT RESULTS SCREEN
   if (completedResult) {
     const { total, severity, disclaimer } = completedResult;
+    const normalizedSeverity = normalizeSeverityBand(severity);
+    const displaySeverity =
+      normalizedSeverity.charAt(0).toUpperCase() + normalizedSeverity.slice(1);
     const isModerateOrHigher =
-      severity === "moderate" || severity === "moderately severe" || severity === "severe";
+      normalizedSeverity === "moderate" ||
+      normalizedSeverity === "moderately severe" ||
+      normalizedSeverity === "severe";
 
     return (
       <div className="focus-page">
@@ -301,13 +323,13 @@ export default function Assessment({
           </span>
 
           <h1 style={{ margin: "14px 0 10px" }}>
-            Score Band: {severity.charAt(0).toUpperCase() + severity.slice(1)} ({total} points)
+            Score Band: {displaySeverity} ({total} points)
           </h1>
 
           <p style={{ maxWidth: 600, margin: "0 auto 20px", lineHeight: 1.6 }}>
-            {severity === "minimal" || severity === "normal"
+            {normalizedSeverity === "minimal" || normalizedSeverity === "normal"
               ? "Your responses suggest that your symptoms are currently within a manageable, minimal range. Continuing your supportive routines and sleep habits is encouraged."
-              : severity === "mild"
+              : normalizedSeverity === "mild"
               ? "Your responses indicate mild symptoms. Gentle daily adjustments, consistent sleep, physical activity, and guided relaxation exercises can help restore balance."
               : "Your responses suggest moderate or significant signs of distress. You do not have to navigate this alone—connecting with a campus counsellor can provide supportive strategies."}
           </p>
@@ -317,7 +339,7 @@ export default function Assessment({
               <strong>{total}</strong>Total Score
             </span>
             <span>
-              <strong>{severity.toUpperCase()}</strong>Severity Band
+              <strong>{normalizedSeverity.toUpperCase()}</strong>Severity Band
             </span>
             <span>
               <strong>{instrument.toUpperCase()}</strong>Standard Scale
@@ -336,16 +358,25 @@ export default function Assessment({
             )}
 
             {isModerateOrHigher && goDoctors && (
-              <button type="button" className="primary-btn pulse-accent" onClick={goDoctors}>
+              <button
+                type="button"
+                className="primary-btn pulse-accent"
+                disabled={isDemoUser}
+                onClick={goDoctors}
+              >
                 Book Campus Counsellor <Icon name="arrow" size={17} />
               </button>
             )}
           </div>
+          {isDemoUser && isModerateOrHigher && goDoctors && (
+            <p className="muted" style={{ fontSize: 12, marginTop: 8 }}>
+              Booking a campus counsellor requires a full student account.
+            </p>
+          )}
 
           <div role="status" aria-live="polite" data-testid="assessment-save-status" style={{ marginTop: 18, fontSize: 13 }}>
             {saveState === "saving" && <span className="muted">{tc("assessmentSave.saving")}</span>}
             {saveState === "saved" && <span className="saved-label">{"\u2713 "}{tc("assessmentSave.saved")}</span>}
-            {saveState === "preview" && <span className="muted">{tc("assessmentSave.preview")}</span>}
           </div>
           {saveState === "failed" && (
             <div role="alert" data-testid="assessment-save-failed" style={{ marginTop: 12, color: "var(--danger)", fontWeight: 600 }}>
@@ -500,7 +531,7 @@ export default function Assessment({
       </section>
 
       {/* Historical Assessment Trends */}
-      {!isDemo && historyFailed && (
+      {historyFailed && (
         <div role="alert" className="panel" style={{ marginTop: 32, maxWidth: 740, width: "100%" }}>
           <p style={{ color: "var(--danger)", fontWeight: 600 }}>{tc("assessmentSave.historyError")}</p>
           <button type="button" className="primary-btn" style={{ marginTop: 8 }} onClick={() => void refetchHistory()}>
@@ -518,26 +549,34 @@ export default function Assessment({
           </div>
 
           <div className="care-plan-list">
-            {history.slice(0, 5).map((item) => (
-              <div
-                key={item.id}
-                className="care-step"
-                style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}
-              >
-                <div>
-                  <strong>
-                    {item.instrument.toUpperCase()} · Score {item.total} (
-                    {item.severity.charAt(0).toUpperCase() + item.severity.slice(1)})
-                  </strong>
-                  <p className="muted" style={{ fontSize: 12 }}>
-                    Completed on {new Date(item.completed_at || item.created_at || Date.now()).toLocaleDateString()}
-                  </p>
+            {history.slice(0, 5).map((item) => {
+              const itemBand = normalizeSeverityBand(item.severity);
+              const itemDisplay = itemBand.charAt(0).toUpperCase() + itemBand.slice(1);
+              const isHighBand =
+                item.crisis ||
+                itemBand === "moderate" ||
+                itemBand === "moderately severe" ||
+                itemBand === "severe";
+              return (
+                <div
+                  key={item.id}
+                  className="care-step"
+                  style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}
+                >
+                  <div>
+                    <strong>
+                      {item.instrument.toUpperCase()} · Score {item.total} ({itemDisplay})
+                    </strong>
+                    <p className="muted" style={{ fontSize: 12 }}>
+                      Completed on {new Date(item.completed_at || item.created_at || Date.now()).toLocaleDateString()}
+                    </p>
+                  </div>
+                  <span className={`tag ${isHighBand ? "mild" : "calm"}`} style={{ fontSize: 11 }}>
+                    {item.crisis ? "Crisis Flagged" : itemDisplay}
+                  </span>
                 </div>
-                <span className={`tag ${item.crisis ? "mild" : "calm"}`} style={{ fontSize: 11 }}>
-                  {item.crisis ? "Crisis Flagged" : item.severity}
-                </span>
-              </div>
-            ))}
+              );
+            })}
           </div>
         </section>
       )}

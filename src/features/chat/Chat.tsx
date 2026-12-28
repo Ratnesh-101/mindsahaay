@@ -12,7 +12,7 @@ import CrisisCard from "./CrisisCard";
 import { logChatCrisisEvent } from "./api";
 import { CHAT_CONFIG_TIMEOUT_MS, fetchChatConfig, isFreeTier, readFreeTierAck, writeFreeTierAck, type ChatConfig } from "./config";
 import { useVaultPassphrase } from "../journal/vault";
-import { isDemoModeActive } from "../auth/demoMode";
+import { isAnonymousSession, useOptionalAuth } from "../../app/providers/AuthProvider";
 import {
   canSaveChats,
   createSession,
@@ -50,8 +50,8 @@ export default function Chat({
 }: ChatProps) {
   const { t } = useTranslation(CONTENT_NS);
   const passphrase = useVaultPassphrase();
-  const isDemo = isDemoModeActive();
-  const canSave = canSaveChats();
+  const isDemoUser = isAnonymousSession(useOptionalAuth());
+  const canSave = canSaveChats() && !isDemoUser;
 
   const [messages, setMessages] = useState<MessageItem[]>([]);
   const [sessionId, setSessionId] = useState<string | null>(null);
@@ -72,7 +72,7 @@ export default function Chat({
   const [freeTierAck, setFreeTierAck] = useState(readFreeTierAck);
   // True until GET /chat/config resolves, fails, or times out. Holds sending so a fast first message
   // cannot go out before the free-tier banner and gate are known.
-  const [configPending, setConfigPending] = useState(true);
+  const [configPending, setConfigPending] = useState(!isDemoUser);
 
   const logRef = useRef<HTMLDivElement>(null);
   const loggedRef = useRef(false);
@@ -87,6 +87,10 @@ export default function Chat({
   const gateOpen = freeTier && !freeTierAck;
 
   useEffect(() => {
+    if (isDemoUser) {
+      setConfigPending(false);
+      return;
+    }
     const controller = new AbortController();
     // Never block chat forever: after the timeout, proceed as if no banner applies.
     const timer = setTimeout(() => setConfigPending(false), CHAT_CONFIG_TIMEOUT_MS);
@@ -101,7 +105,7 @@ export default function Chat({
       clearTimeout(timer);
       controller.abort();
     };
-  }, []);
+  }, [isDemoUser]);
 
   // Clear chat helper
   const clearChat = useCallback(() => {
@@ -129,7 +133,7 @@ export default function Chat({
     }
 
     // Unlocking mid-chat saves the conversation so far from that point
-    if (prev === null && passphrase !== null && !dontSave && !isDemo && messages.length > 0 && !sessionId) {
+    if (prev === null && passphrase !== null && !dontSave && !isDemoUser && messages.length > 0 && !sessionId) {
       void (async () => {
         try {
           const newId = await createSession();
@@ -153,18 +157,18 @@ export default function Chat({
         }
       })();
     }
-  }, [passphrase, dontSave, isDemo, messages, sessionId, clearChat]);
+  }, [passphrase, dontSave, isDemoUser, messages, sessionId, clearChat]);
 
   useEffect(() => {
     if (isCrisis) setCrisisSticky(true);
   }, [isCrisis]);
 
   useEffect(() => {
-    if (crisisVisible && !loggedRef.current) {
+    if (crisisVisible && !loggedRef.current && !isDemoUser) {
       loggedRef.current = true;
       void logChatCrisisEvent();
     }
-  }, [crisisVisible]);
+  }, [crisisVisible, isDemoUser]);
 
   useEffect(() => {
     const el = logRef.current;
@@ -172,6 +176,7 @@ export default function Chat({
   }, [messages, isStreaming]);
 
   const send = async (override?: string) => {
+    if (isDemoUser) return;
     const outgoing = (override ?? text).trim();
     if (!outgoing || isStreaming || gateOpen || (crisisVisible && !crisisAcknowledged)) return;
 
@@ -381,8 +386,8 @@ export default function Chat({
 
   // Determine notice text for disclaimer
   let noticeText = t("chat.notSaved");
-  if (isDemo) {
-    noticeText = t("chat.demoNotice");
+  if (isDemoUser) {
+    noticeText = t("chat.demoDisabledBanner");
   } else if (!canSave) {
     noticeText = t("chat.lockedBanner");
   } else if (dontSave) {
@@ -410,6 +415,7 @@ export default function Chat({
               type="button"
               data-testid="past-conversations-btn"
               className="text-btn min-h-6 text-xs flex items-center gap-1"
+              disabled={isDemoUser}
               onClick={() => setModal("history")}
             >
               <Icon name="clock" size={14} />
@@ -475,7 +481,7 @@ export default function Chat({
         </div>
 
         {/* Locked banner */}
-        {!canSave && !isDemo && (
+        {!canSave && !isDemoUser && (
           <div
             role="status"
             data-testid="chat-locked-banner"
@@ -485,14 +491,14 @@ export default function Chat({
           </div>
         )}
 
-        {/* Demo banner */}
-        {isDemo && (
+        {/* Demo account disabled notice */}
+        {isDemoUser && (
           <div
             role="status"
-            data-testid="chat-demo-banner"
-            className="mx-3 mt-3 rounded-xl border border-[var(--line)] bg-[var(--canvas)] p-3 text-xs text-[var(--muted)]"
+            data-testid="chat-demo-disabled"
+            className="mx-3 mt-3 rounded-xl border border-[var(--line)] bg-[var(--canvas)] p-3 text-xs text-[var(--ink)]"
           >
-            {t("chat.demoNotice")}
+            {t("chat.demoDisabledBanner")}
           </div>
         )}
 
@@ -506,7 +512,13 @@ export default function Chat({
           </div>
         )}
 
-        {crisisVisible && <CrisisCard onOpenSafetyPlan={openSafetyPlan} onMessageCounsellor={onMessageCounsellor} />}
+        {crisisVisible && (
+          <CrisisCard
+            isDemoUser={isDemoUser}
+            onOpenSafetyPlan={openSafetyPlan}
+            onMessageCounsellor={onMessageCounsellor}
+          />
+        )}
 
         {degraded && (
           <div
@@ -609,7 +621,7 @@ export default function Chat({
           </button>
         </div>
 
-        {showStarters && !composerLocked && !gateOpen && !configPending && (
+        {showStarters && !composerLocked && !gateOpen && !configPending && !isDemoUser && (
           <div className="suggestions" role="group" aria-label={t("chat.starters.label")}>
             {(["overwhelmed", "focus", "relax"] as const).map((k) => (
               <button key={k} type="button" onClick={() => void send(t(`chat.starters.${k}`))}>
@@ -666,6 +678,7 @@ export default function Chat({
               rows={1}
               value={text}
               maxLength={3000}
+              disabled={isDemoUser}
               onChange={(e) => setText(e.target.value)}
               onKeyDown={(e) => {
                 if (e.key === "Enter" && !e.shiftKey) {
@@ -673,14 +686,14 @@ export default function Chat({
                   void send();
                 }
               }}
-              placeholder={t("chat.placeholder")}
+              placeholder={isDemoUser ? t("chat.demoInputDisabled") : t("chat.placeholder")}
               className="min-h-11 flex-1 resize-none border-0 bg-transparent py-2 text-sm outline-none"
               style={{ color: "var(--ink)" }}
             />
             <button
               type="submit"
               aria-label={t("chat.send")}
-              disabled={configPending || isStreaming || !text.trim()}
+              disabled={isDemoUser || configPending || isStreaming || !text.trim()}
             >
               <Icon name="send" />
             </button>

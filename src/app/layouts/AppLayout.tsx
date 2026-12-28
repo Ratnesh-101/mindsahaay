@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from "react";
 import { Outlet, useLocation, useNavigate } from "react-router";
 import DemoBanner from "./DemoBanner";
-import Header from "../../features/navigation/Header";
+import Header, { type HeaderUser } from "../../features/navigation/Header";
 import Sidebar from "../../features/navigation/Sidebar";
 import MobileNav from "../../features/navigation/MobileNav";
 import SosModal from "../../features/modals/SosModal";
@@ -9,22 +9,26 @@ import SafetyCardModal from "../../features/modals/SafetyCardModal";
 import PrivacyModal from "../../features/modals/PrivacyModal";
 import NotificationModal from "../../features/modals/NotificationModal";
 import TermsModal from "../../features/modals/TermsModal";
-import { useAuth } from "../providers/AuthProvider";
-import { isDemoModeActive, getDemoProfile } from "../../features/auth/demoMode";
+import { useAuth, isAnonymousSession } from "../providers/AuthProvider";
 import { audioEngine } from "../../audio/EnhancedAudioEngine";
 import { SyncChip, OfflineBanner, UpdateToast, useLogoutGuard } from "../../features/offline-ui";
 import { initOutbox } from "../../shared/lib/offline";
+import { supabase } from "../../shared/lib/supabase";
 import { warmCrisisConsentCache } from "../../features/chat/api";
-import { fetchReminders } from "../../features/doctors/api";
-import type { UserProfile as MockUserProfile } from "../../shared/data/mockData";
+import { fetchUserNotifications } from "../../features/modals/notifications";
+import { clearDemoData } from "../../features/demo-data";
+import { clearAllLocalUserData } from "../../shared/lib/storage/secureStore";
 
-export default function AppLayout() {
+interface AppLayoutProps {
+  children?: React.ReactNode;
+}
+
+export default function AppLayout({ children }: AppLayoutProps = {}) {
   const location = useLocation();
   const navigate = useNavigate();
-  const { user, profile, signOut } = useAuth();
-
-  const isDemo = isDemoModeActive();
-  const activeProfile = isDemo ? getDemoProfile() : profile;
+  const auth = useAuth();
+  const { user, profile, signOut } = auth;
+  const isDemoUser = isAnonymousSession(auth);
 
   // Active navigation key based on current pathname
   const [active, setActive] = useState<string>("dashboard");
@@ -75,7 +79,15 @@ export default function AppLayout() {
 
   const performLogout = async () => {
     audioEngine.stop();
-    if (!isDemo) {
+    if (isDemoUser) {
+      try {
+        await clearDemoData();
+      } catch {
+        // Best-effort demo data clear before signing out.
+      }
+      await signOut();
+      await clearAllLocalUserData({ discardOutbox: true, userId: user?.id });
+    } else {
       await signOut();
     }
     navigate("/login", { replace: true });
@@ -84,13 +96,13 @@ export default function AppLayout() {
   // Unsynced offline entries are never dropped silently: the guard asks first.
   // Session expiry does not pass through here (documented limitation); items stay encrypted
   // on the device and the outbox purges them after 7 days.
-  const outboxUserId = user?.id || activeProfile?.id || "demo-student-id";
+  const outboxUserId = user?.id || profile?.id || "";
 
   // Start the offline outbox for the signed-in user: purge items older than 7 days, flush now
-  // if online, and flush again whenever the connection returns. Only for a real session; in
-  // demo mode there is nothing to sync. The cleanup removes the listener on logout or user change.
+  // if online, and flush again whenever the connection returns. The cleanup removes the listener on
+  // logout or user change.
   useEffect(() => {
-    if (!user?.id) return undefined;
+    if (!user?.id || isDemoUser) return undefined;
     // Also fill the crisis-consent cache while online, so a crisis that happens offline is queued
     // immediately instead of after a network lookup (see logChatCrisisEvent).
     void warmCrisisConsentCache();
@@ -101,7 +113,7 @@ export default function AppLayout() {
       window.removeEventListener("online", warm);
       stopOutbox();
     };
-  }, [user?.id]);
+  }, [user?.id, isDemoUser]);
   const { requestLogout: handleLogout, dialog: logoutGuardDialog } = useLogoutGuard(
     outboxUserId,
     performLogout,
@@ -109,29 +121,72 @@ export default function AppLayout() {
 
   const handleNavigate = (navId: string) => {
     setActive(navId);
-    navigate(`/${navId}`);
+    const target = `/${navId}`;
+    if (location.pathname !== target) {
+      navigate(target);
+    }
   };
 
   const [hasUnread, setHasUnread] = useState(false);
   useEffect(() => {
-    if (isDemo || !user?.id) return;
-    fetchReminders()
-      .then((rems) => {
-        setHasUnread(rems.some((r) => !r.read));
+    if (!user?.id) {
+      setHasUnread(false);
+      return;
+    }
+    let mounted = true;
+    fetchUserNotifications()
+      .then((items) => {
+        if (mounted) setHasUnread(items.some((r) => !r.read));
       })
       .catch(() => {});
-  }, [isDemo, user?.id]);
+    return () => {
+      mounted = false;
+    };
+  }, [user?.id]);
+
+  const [institutionName, setInstitutionName] = useState<string | null>(null);
+  useEffect(() => {
+    const instId = profile?.institution_id;
+    if (!instId) {
+      setInstitutionName(null);
+      return;
+    }
+    let active = true;
+    async function loadInstitution() {
+      try {
+        const { data, error } = await supabase
+          .from("institutions")
+          .select("name")
+          .eq("id", instId)
+          .maybeSingle();
+        if (!active) return;
+        if (!error && data && typeof (data as { name?: unknown }).name === "string") {
+          setInstitutionName((data as { name: string }).name);
+        } else {
+          setInstitutionName(null);
+        }
+      } catch {
+        if (active) setInstitutionName(null);
+      }
+    }
+    void loadInstitution();
+    return () => {
+      active = false;
+    };
+  }, [profile?.institution_id]);
 
   // Format user profile for Header
-  const userInitials = (activeProfile?.alias || user?.email?.split("@")[0] || "ST")
+  const userInitials = (profile?.alias || user?.email?.split("@")[0] || "ST")
     .slice(0, 2)
     .toUpperCase();
 
-  const headerUser: MockUserProfile = {
-    name: activeProfile?.alias || user?.email?.split("@")[0] || (isDemo ? "Student" : "Campus Student"),
-    email: user?.email || (isDemo ? "student@du.ac.in" : ""),
-    institution: activeProfile?.institution_id ? "Delhi University" : "Campus Student",
-    initials: userInitials,
+  const headerUser: HeaderUser = {
+    name: isDemoUser
+      ? "Demo User"
+      : profile?.alias || user?.email?.split("@")[0] || "Campus Student",
+    email: user?.email || "",
+    institution: isDemoUser ? "Sample account" : institutionName || "Campus Student",
+    initials: isDemoUser ? "DU" : userInitials,
   };
 
   return (
@@ -141,7 +196,7 @@ export default function AppLayout() {
         Skip to main content
       </a>
 
-      {/* Demo Mode Banner */}
+      {/* Demo Account Banner */}
       <DemoBanner />
 
       <div className="app-shell" lang="en">
@@ -150,7 +205,7 @@ export default function AppLayout() {
           setActive={handleNavigate}
           logout={handleLogout}
           openPrivacy={() => setActiveModal("privacy")}
-          userRole={activeProfile?.role || "student"}
+          userRole={profile?.role || "student"}
         />
 
         <main className="content" id="main-content" tabIndex={-1}>
@@ -169,19 +224,19 @@ export default function AppLayout() {
           />
 
           <div className="offline-ui-strip">
-            <SyncChip userId={outboxUserId} />
+            {outboxUserId && <SyncChip userId={outboxUserId} />}
             <OfflineBanner />
             <UpdateToast />
           </div>
 
-          <Outlet />
+          {children ?? <Outlet />}
         </main>
 
         {/* Mobile Navigation */}
         <MobileNav
           active={active}
           setActive={handleNavigate}
-          userRole={activeProfile?.role || "student"}
+          userRole={profile?.role || "student"}
         />
 
         {/* Global Modals in Our Scope */}
@@ -202,7 +257,7 @@ export default function AppLayout() {
         )}
         {activeModal === "privacy" && (
           <PrivacyModal
-            studentId={activeProfile?.id || "demo-student-id"}
+            studentId={profile?.id || user?.id || ""}
             onClose={() => setActiveModal(null)}
           />
         )}

@@ -6,10 +6,12 @@ import { useOutboxStatus } from "./useOutboxStatus";
 import { registerBackgroundSync } from "./registerBackgroundSync";
 import { enqueueMood, clearAllOutboxDbs } from "./outbox";
 import { createVault, generateRecoveryCode, lockVault } from "../../../features/journal/vault";
+import { supabase } from "../supabase";
+import { mockSession, mockUser } from "../api/testMocks";
 
 beforeEach(async () => {
   localStorage.clear();
-  sessionStorage.setItem("mindsahaay_demo_mode", "true"); // the preview flag is session-scoped
+  sessionStorage.clear();
   lockVault();
   await clearAllOutboxDbs();
 });
@@ -47,6 +49,14 @@ describe("Offline Hooks & Utilities", () => {
       const { result } = renderHook(() => useOutboxStatus(""));
       expect(result.current.pending).toBe(0);
 
+      vi.spyOn(supabase.auth, "getSession").mockResolvedValue({
+        data: { session: mockSession },
+        error: null,
+      });
+      vi.spyOn(supabase.auth, "updateUser").mockResolvedValue({
+        data: { user: mockUser },
+        error: null,
+      });
       await createVault("test-passphrase-hooks-2026", generateRecoveryCode());
 
       const { result: userHook } = renderHook(() => useOutboxStatus("user-hook-test"));

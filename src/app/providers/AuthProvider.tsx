@@ -17,6 +17,7 @@ export interface UserProfile {
   locale: string;
   institution_id?: string | null;
   avatar_seed?: string | null;
+  is_anonymous?: boolean;
   created_at?: string;
   updated_at?: string;
 }
@@ -26,6 +27,7 @@ export interface AuthContextValue {
   session: Session | null;
   profile: UserProfile | null;
   role: UserRole | null;
+  isDemoUser?: boolean;
   loading: boolean;
   error: Error | null;
   signInWithEmail: (email: string, redirectTo?: string) => Promise<{ error: Error | null }>;
@@ -42,6 +44,22 @@ export function useAuth(): AuthContextValue {
     throw new Error("useAuth must be used within an AuthProvider");
   }
   return context;
+}
+
+/** Optional auth reader for components that may also be mounted standalone in unit tests. */
+export function useOptionalAuth(): AuthContextValue | undefined {
+  return useContext(AuthContext);
+}
+
+/** True when the current authenticated session is an anonymous Supabase demo account. */
+export function isAnonymousSession(auth?: Partial<AuthContextValue> | null): boolean {
+  if (!auth) return false;
+  if (typeof auth.isDemoUser === "boolean") return auth.isDemoUser;
+  return Boolean(
+    auth.session?.user?.is_anonymous ??
+      auth.user?.is_anonymous ??
+      auth.profile?.is_anonymous,
+  );
 }
 
 /** True when a persisted Supabase session or an auth redirect (magic link, OAuth code) may exist. */
@@ -91,10 +109,10 @@ export default function AuthProvider({ children }: AuthProviderProps) {
         .maybeSingle();
 
       if (profileErr) {
-        // If profile table doesn't have the record yet, construct from metadata
+        // Never trust user_metadata.role when profile lookup fails; default to least-privilege student.
         const fallback: UserProfile = {
           id: activeUser.id,
-          role: (activeUser.user_metadata?.role as UserRole) || "student",
+          role: "student",
           alias:
             activeUser.user_metadata?.alias ||
             activeUser.user_metadata?.name ||
@@ -111,7 +129,7 @@ export default function AuthProvider({ children }: AuthProviderProps) {
 
       const fallback: UserProfile = {
         id: activeUser.id,
-        role: (activeUser.user_metadata?.role as UserRole) || "student",
+        role: "student",
         alias:
           activeUser.user_metadata?.alias ||
           activeUser.user_metadata?.name ||
@@ -283,12 +301,16 @@ export default function AuthProvider({ children }: AuthProviderProps) {
   }, []);
 
   const role = profile?.role ?? null;
+  const isDemoUser = Boolean(
+    session?.user?.is_anonymous ?? user?.is_anonymous ?? profile?.is_anonymous,
+  );
 
   const value: AuthContextValue = {
     user,
     session,
     profile,
     role,
+    isDemoUser,
     loading,
     error,
     signInWithEmail,

@@ -11,15 +11,9 @@ import {
   type SafetyPlan,
   type EmergencyContact,
 } from "../../shared/lib/api/safetyPlan";
-import { isDemoModeActive } from "../auth/demoMode";
-import { getVaultPassphrase } from "../journal/vault";
+import { useOptionalAuth } from "../../app/providers/AuthProvider";
 import { CONTENT_NS } from "../journal/registerBundle";
 import "./i18n";
-import {
-  getSecureItemSync,
-  setSecureItem,
-  setMemoryCacheItem,
-} from "../../shared/lib/storage/secureStore";
 
 /**
  * A brand-new plan is EMPTY: every list starts with one blank row for the student to fill in.
@@ -73,12 +67,18 @@ function isPlanBlank(plan: SafetyPlan): boolean {
   );
 }
 
-type PlanLoad = "loading" | "ready" | "locked" | "error";
+type PlanLoad = "loading" | "ready" | "locked" | "error" | "signed_out";
 type Notice = { kind: "ok" | "error"; text: string } | null;
 
-export default function CrisisPage() {
+interface CrisisPageProps {
+  signedIn?: boolean;
+}
+
+export default function CrisisPage({ signedIn }: CrisisPageProps = {}) {
   const { t, i18n } = useTranslation(OFFLINE_UI_NS);
   const { t: tc } = useTranslation(CONTENT_NS);
+  const auth = useOptionalAuth();
+  const isSignedIn = signedIn ?? (auth ? Boolean(auth.user) : true);
   const online = useOnlineStatus();
   const queryClient = useQueryClient();
   const [passphrase, setPassphrase] = useState<string>("");
@@ -88,22 +88,15 @@ export default function CrisisPage() {
   const [unlockError, setUnlockError] = useState("");
   const [unlockPass, setUnlockPass] = useState("");
 
-  const isDemo = isDemoModeActive();
-
-  // Editor state. Real accounts load it from the backend on mount; the offline preview reads this tab's memory.
-  const [plan, setPlan] = useState<SafetyPlan>(() => {
-    if (isDemo) {
-      const cached = getSecureItemSync<SafetyPlan>("demo_safety_plan");
-      if (cached.status === "unlocked" && cached.value) {
-        return withEditableRows(cached.value);
-      }
-    }
-    return EMPTY_SAFETY_PLAN;
-  });
-  const [planLoad, setPlanLoad] = useState<PlanLoad>(isDemo ? "ready" : "loading");
+  const [plan, setPlan] = useState<SafetyPlan>(EMPTY_SAFETY_PLAN);
+  const [planLoad, setPlanLoad] = useState<PlanLoad>(isSignedIn ? "loading" : "signed_out");
 
   const loadPlan = useCallback(async () => {
-    if (isDemo) return;
+    if (!isSignedIn) {
+      setPlan(EMPTY_SAFETY_PLAN);
+      setPlanLoad("signed_out");
+      return;
+    }
     setPlanLoad("loading");
     try {
       const stored = await fetchSafetyPlan();
@@ -120,7 +113,7 @@ export default function CrisisPage() {
     } catch {
       setPlanLoad("error");
     }
-  }, [isDemo]);
+  }, [isSignedIn]);
 
   useEffect(() => {
     void loadPlan();
@@ -216,34 +209,11 @@ export default function CrisisPage() {
     setSaving(true);
     const toSave = withoutBlankRows(activePlan);
     try {
-      if (!isDemo) {
-        // saveSafetyPlan throws unless the backend confirmed the write, so the success notice below is truthful.
-        await saveSafetyPlan(toSave, wantsEncryption ? passphrase : undefined);
-        await queryClient.invalidateQueries({ queryKey: ["safety_plan"] });
-        setPlan(withEditableRows(toSave));
-        setNotice({ kind: "ok", text: tc("crisisPlan.saved") });
-      } else {
-        const vaultPass = getVaultPassphrase();
-        const activePass = (wantsEncryption && passphrase.trim()) || vaultPass || "";
-        if (activePass) {
-          const result = await setSecureItem("demo_safety_plan", toSave, activePass);
-          if (result.status !== "ok") {
-            setNotice({ kind: "error", text: tc("crisisPlan.saveError") });
-            return;
-          }
-          setNotice({ kind: "ok", text: tc("crisisPlan.savedDevice") });
-        } else {
-          setMemoryCacheItem("demo_safety_plan", toSave);
-          setNotice({ kind: "ok", text: tc("crisisPlan.savedPreview") });
-        }
-        try {
-          if (typeof localStorage !== "undefined") {
-            localStorage.removeItem("mindsahaay_demo_safety_plan");
-          }
-        } catch {
-          // ignore
-        }
-      }
+      // saveSafetyPlan throws unless the backend confirmed the write, so the success notice below is truthful.
+      await saveSafetyPlan(toSave, wantsEncryption ? passphrase : undefined);
+      await queryClient.invalidateQueries({ queryKey: ["safety_plan"] });
+      setPlan(withEditableRows(toSave));
+      setNotice({ kind: "ok", text: tc("crisisPlan.saved") });
     } catch {
       setNotice({ kind: "error", text: tc("crisisPlan.saveError") });
     } finally {
@@ -350,7 +320,11 @@ export default function CrisisPage() {
           </button>
         </div>
 
-        {planLoad === "loading" ? (
+        {planLoad === "signed_out" ? (
+          <p className="muted" role="status" data-testid="plan-signed-out">
+            {tc("crisisPlan.signedOutNote")}
+          </p>
+        ) : planLoad === "loading" ? (
           <p className="muted" role="status">{tc("crisisPlan.loading")}</p>
         ) : planLoad === "error" ? (
           <div role="alert" data-testid="plan-load-error">

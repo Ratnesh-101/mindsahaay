@@ -39,9 +39,6 @@ export const OPAQUE_KEY_MAP = {
   cbt_activities: "mindsahaay_sec_0f9a2b8e3d1c4a7e",
   cbt_worry: "mindsahaay_sec_4c8b1a7d2e9f0a3b",
   safety_card: "mindsahaay_sec_7e1d4a9b2c8f0e3a",
-  demo_safety_plan: "mindsahaay_sec_3a8f1c4e9b2d7a0f",
-  demo_moods: "mindsahaay_sec_6d2e9a1b4f8c0a3e",
-  demo_vault_meta: "mindsahaay_sec_5b0a3f8c2e1d7a9b",
 } as const;
 
 export type KnownSecureKey = keyof typeof OPAQUE_KEY_MAP;
@@ -367,45 +364,6 @@ export async function migrateSensitiveStorage(passphrase: string): Promise<void>
       localStorage.removeItem("mindsahaay-anchor3");
       localStorage.removeItem("mindsahaay-friend");
     }
-  }
-
-  // 4. Demo Safety Plan
-  const legacySafetyPlan = localStorage.getItem("mindsahaay_demo_safety_plan");
-  if (legacySafetyPlan) {
-    try {
-      const parsed = JSON.parse(legacySafetyPlan);
-      const payload = await encryptJournal(JSON.stringify(parsed), passphrase);
-      localStorage.setItem(toOpaqueKey("demo_safety_plan"), JSON.stringify(payload));
-      memoryCache.set(toOpaqueKey("demo_safety_plan"), parsed);
-    } catch {
-      // ignore
-    } finally {
-      localStorage.removeItem("mindsahaay_demo_safety_plan");
-    }
-  }
-
-  // 5. Demo Moods
-  const legacyMoods = localStorage.getItem("mindsahaay_demo_moods");
-  if (legacyMoods) {
-    try {
-      const parsed = JSON.parse(legacyMoods);
-      const payload = await encryptJournal(JSON.stringify(parsed), passphrase);
-      localStorage.setItem(toOpaqueKey("demo_moods"), JSON.stringify(payload));
-      memoryCache.set(toOpaqueKey("demo_moods"), parsed);
-    } catch {
-      // ignore
-    } finally {
-      localStorage.removeItem("mindsahaay_demo_moods");
-    }
-  }
-
-  // 6. Demo Vault Metadata (ensure purged from localStorage if ever set there)
-  const legacyVaultMeta = localStorage.getItem("mindsahaay_demo_vault_meta");
-  if (legacyVaultMeta) {
-    if (typeof sessionStorage !== "undefined" && !sessionStorage.getItem("mindsahaay_demo_vault_meta")) {
-      sessionStorage.setItem("mindsahaay_demo_vault_meta", legacyVaultMeta);
-    }
-    localStorage.removeItem("mindsahaay_demo_vault_meta");
   }
 
   // Decrypt and load any existing opaque items into memory cache

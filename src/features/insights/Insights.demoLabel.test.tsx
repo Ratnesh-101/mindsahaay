@@ -4,7 +4,6 @@ import { render, screen, fireEvent, within } from "@testing-library/react";
 import Insights from "./Insights";
 import QueryProvider from "../../app/providers/QueryProvider";
 import I18nProvider from "../../app/providers/I18nProvider";
-import * as DemoModule from "../auth/demoMode";
 import type { MoodEntry } from "../../shared/lib/api/moods";
 
 const refDate = new Date("2026-11-20T12:00:00.000Z");
@@ -34,7 +33,6 @@ function renderInsights(initialMoods: MoodEntry[]) {
 describe("Insights demo-row labelling", () => {
   beforeEach(() => {
     vi.restoreAllMocks();
-    vi.spyOn(DemoModule, "isDemoModeActive").mockReturnValue(false);
     global.ResizeObserver = class ResizeObserver {
       observe() {}
       unobserve() {}

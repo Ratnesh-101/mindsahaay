@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import "../doctors/i18n";
 import { CONTENT_NS } from "../journal/registerBundle";
 import { buildDailyEmbedUrl, requestVideoToken, type Appointment } from "../doctors/api";
+import { isAnonymousSession, useOptionalAuth } from "../../app/providers/AuthProvider";
 import Icon from "../../shared/ui/Icon";
 import Modal from "../../shared/ui/Modal";
 
@@ -13,6 +14,7 @@ interface VideoSessionModalProps {
 
 type RoomState =
   | { kind: "idle" }
+  | { kind: "demo_disabled" }
   | { kind: "loading" }
   | { kind: "ready"; src: string }
   | { kind: "invalid" }
@@ -21,11 +23,22 @@ type RoomState =
 /** Daily.co prebuilt room inside an iframe, opened with a short-lived token from POST /appointments/:id/video-token. */
 export default function VideoSessionModal({ appointment, onClose }: VideoSessionModalProps) {
   const { t } = useTranslation(CONTENT_NS);
-  const [room, setRoom] = useState<RoomState>(appointment?.id ? { kind: "loading" } : { kind: "idle" });
+  const isDemoUser = isAnonymousSession(useOptionalAuth());
+  const [room, setRoom] = useState<RoomState>(
+    isDemoUser
+      ? { kind: "demo_disabled" }
+      : appointment?.id
+        ? { kind: "loading" }
+        : { kind: "idle" },
+  );
   const [attempt, setAttempt] = useState(0);
   const appointmentId = appointment?.id;
 
   const connect = useCallback(async () => {
+    if (isDemoUser) {
+      setRoom({ kind: "demo_disabled" });
+      return;
+    }
     if (!appointmentId) return;
     setRoom({ kind: "loading" });
     try {
@@ -35,7 +48,7 @@ export default function VideoSessionModal({ appointment, onClose }: VideoSession
     } catch {
       setRoom({ kind: "error" });
     }
-  }, [appointmentId]);
+  }, [appointmentId, isDemoUser]);
 
   useEffect(() => {
     void connect();
@@ -59,6 +72,12 @@ export default function VideoSessionModal({ appointment, onClose }: VideoSession
         <p className="mb-3 text-sm">
           <strong>{appointment.doctorName}</strong> ·{" "}
           {t("video.scheduled", { date: appointment.scheduledFor, time: appointment.slotTime })}
+        </p>
+      )}
+
+      {room.kind === "demo_disabled" && (
+        <p role="status" className="rounded-xl border border-[var(--line)] bg-[var(--canvas)] p-3 text-sm">
+          {t("video.demoDisabled")}
         </p>
       )}
 

@@ -1,16 +1,35 @@
 import React from "react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { MemoryRouter } from "react-router";
 import MoodCheckIn from "./MoodCheckIn";
 import QueryProvider from "../../app/providers/QueryProvider";
 import I18nProvider from "../../app/providers/I18nProvider";
-import * as DemoModule from "../auth/demoMode";
+import * as MoodsApi from "../../shared/lib/api/moods";
 
 describe("MoodCheckIn Component", () => {
   beforeEach(() => {
     vi.restoreAllMocks();
     localStorage.clear();
-    vi.spyOn(DemoModule, "isDemoModeActive").mockReturnValue(true);
+    vi.spyOn(MoodsApi, "useMoods").mockReturnValue({
+      data: [
+        {
+          id: "m1",
+          mood: "Okay",
+          score: 6,
+          tags: ["Calm"],
+          notes: "Baseline entry",
+          created_at: new Date().toISOString(),
+        },
+      ],
+      isLoading: false,
+      isError: false,
+      refetch: vi.fn(),
+    } as unknown as ReturnType<typeof MoodsApi.useMoods>);
+    vi.spyOn(MoodsApi, "useAddMood").mockReturnValue({
+      isPending: false,
+      mutateAsync: vi.fn().mockResolvedValue({ id: "m-new" }),
+    } as unknown as ReturnType<typeof MoodsApi.useAddMood>);
 
     // Mock ResizeObserver for Recharts in JSDOM
     global.ResizeObserver = class ResizeObserver {
@@ -24,7 +43,9 @@ describe("MoodCheckIn Component", () => {
     return render(
       <QueryProvider>
         <I18nProvider>
-          <MoodCheckIn />
+          <MemoryRouter initialEntries={["/mood"]}>
+            <MoodCheckIn />
+          </MemoryRouter>
         </I18nProvider>
       </QueryProvider>
     );
@@ -106,5 +127,80 @@ describe("MoodCheckIn Component", () => {
 
     // Accessible table
     expect(screen.getByText(/View accessible data table alternative/i)).toBeInTheDocument();
+  });
+
+  it("raises crisis support alert for 'high' risk phrases (regression test for skipped high level)", async () => {
+    renderMoodCheckIn();
+
+    const notesArea = screen.getByLabelText(/Private notes/i);
+    // "I want to die" evaluates to risk level "high" in lexicon.ts
+    fireEvent.change(notesArea, { target: { value: "I want to die" } });
+
+    expect(
+      await screen.findByText(/Immediate Crisis Support Available/i)
+    ).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Call Tele-MANAS \(14416\)/i })).toHaveAttribute("href", "tel:14416");
+  });
+
+  it("raises crisis support alert on submit for 'moderate', 'high', and 'imminent' risk levels", async () => {
+    for (const phrase of [
+      "I feel completely hopeless about everything",
+      "I have been cutting myself",
+      "I want to kill myself",
+    ]) {
+      const { unmount } = renderMoodCheckIn();
+      const notesArea = screen.getByLabelText(/Private notes/i);
+      fireEvent.change(notesArea, { target: { value: phrase } });
+      expect(await screen.findByText(/Immediate Crisis Support Available/i)).toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: /Log Daily Mood/i }));
+      expect(await screen.findByText(/MindSahaay detected acute distress keywords/i)).toBeInTheDocument();
+      unmount();
+    }
+  });
+
+  it("does not display CLINICIAN-REVIEWED label and opens real modal instead of alert()", async () => {
+    const alertSpy = vi.spyOn(window, "alert").mockImplementation(() => undefined);
+    renderMoodCheckIn();
+
+    expect(screen.queryByText(/CLINICIAN-REVIEWED/i)).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /Rough/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Try 5-4-3-2-1 Sensory Reset/i }));
+
+    expect(alertSpy).not.toHaveBeenCalled();
+    expect(await screen.findByRole("dialog", { name: /5-4-3-2-1 grounding/i })).toBeInTheDocument();
+  });
+
+  it("never shows hardcoded demoMoods to signed-in users while loading or on error, and shows save error", async () => {
+    vi.spyOn(MoodsApi, "useMoods").mockReturnValue({
+      data: undefined,
+      isLoading: true,
+      isError: false,
+      refetch: vi.fn(),
+    } as unknown as ReturnType<typeof MoodsApi.useMoods>);
+
+    const { unmount } = renderMoodCheckIn();
+    expect(screen.getByText(/Loading mood logs/i)).toBeInTheDocument();
+    expect(screen.queryByText(/View accessible data table alternative/i)).not.toBeInTheDocument();
+    unmount();
+
+    vi.spyOn(MoodsApi, "useMoods").mockReturnValue({
+      data: undefined,
+      isLoading: false,
+      isError: true,
+      refetch: vi.fn(),
+    } as unknown as ReturnType<typeof MoodsApi.useMoods>);
+
+    vi.spyOn(MoodsApi, "useAddMood").mockReturnValue({
+      isPending: false,
+      mutateAsync: vi.fn().mockRejectedValue(new Error("Network failure")),
+    } as unknown as ReturnType<typeof MoodsApi.useAddMood>);
+
+    renderMoodCheckIn();
+    expect(screen.getByText(/We could not load your mood history/i)).toBeInTheDocument();
+    expect(screen.queryByText(/View accessible data table alternative/i)).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /Log Daily Mood/i }));
+    expect(await screen.findByText(/We could not save your mood check-in/i)).toBeInTheDocument();
   });
 });

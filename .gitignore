@@ -4,6 +4,8 @@ build/
 .cache/
 .env*
 !.env.example
+supabase/.env
+supabase/.env.*
 .vite/
 vite.config.*.timestamp-*
 *.tsbuildinfo

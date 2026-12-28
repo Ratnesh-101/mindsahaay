@@ -1,6 +1,7 @@
 import React from "react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, fireEvent } from "@testing-library/react";
+import { BrowserRouter, Route, Routes, useLocation, useNavigate } from "react-router";
 import Sidebar, { getNavItemsForRole } from "./Sidebar";
 import MobileNav from "./MobileNav";
 import Header from "./Header";
@@ -172,20 +173,110 @@ describe("Role-Aware Navigation & Header Controls", () => {
       expect(mockOpenSos).toHaveBeenCalledTimes(1);
     });
 
-    it("dispatches popstate event when navigating to a new path in MobileNav", () => {
-      const setActive = vi.fn();
+    it("does not call window.history.pushState or dispatch popstate in Sidebar or MobileNav", () => {
+      const pushSpy = vi.spyOn(window.history, "pushState");
       const popStateListener = vi.fn();
       window.addEventListener("popstate", popStateListener);
+      const setActive = vi.fn();
 
-      render(<MobileNav active="dashboard" setActive={setActive} userRole="student" />);
+      const { unmount } = render(
+        <Sidebar
+          active="dashboard"
+          setActive={setActive}
+          logout={vi.fn()}
+          openPrivacy={vi.fn()}
+          userRole="student"
+        />
+      );
 
-      const moodBtn = screen.getByRole("button", { name: "Mood Log" });
-      fireEvent.click(moodBtn);
+      const sidebarMoodBtn = screen.getByRole("button", { name: "Mood Log" });
+      sidebarMoodBtn.focus();
+      fireEvent.click(sidebarMoodBtn);
 
       expect(setActive).toHaveBeenCalledWith("mood");
-      expect(popStateListener).toHaveBeenCalled();
+      expect(pushSpy).not.toHaveBeenCalled();
+      expect(popStateListener).not.toHaveBeenCalled();
+      expect(sidebarMoodBtn).toHaveFocus();
+      unmount();
+
+      render(<MobileNav active="dashboard" setActive={setActive} userRole="student" />);
+      const mobileMoodBtn = screen.getByRole("button", { name: "Mood Log" });
+      mobileMoodBtn.focus();
+      fireEvent.click(mobileMoodBtn);
+
+      expect(setActive).toHaveBeenCalledTimes(2);
+      expect(pushSpy).not.toHaveBeenCalled();
+      expect(popStateListener).not.toHaveBeenCalled();
+      expect(mobileMoodBtn).toHaveFocus();
 
       window.removeEventListener("popstate", popStateListener);
+    });
+
+    it("adds exactly one browser history entry per navigation when wired to React Router navigate", () => {
+      window.history.replaceState({}, "", "/dashboard");
+      const pushSpy = vi.spyOn(window.history, "pushState");
+      const initialLength = window.history.length;
+
+      function RouterShell() {
+        const navigate = useNavigate();
+        const location = useLocation();
+        const active = location.pathname.replace(/^\//, "") || "dashboard";
+        const handleNav = (id: string) => {
+          const target = `/${id}`;
+          if (location.pathname !== target) navigate(target);
+        };
+        return (
+          <>
+            <Sidebar
+              active={active}
+              setActive={handleNav}
+              logout={vi.fn()}
+              openPrivacy={vi.fn()}
+              userRole="student"
+            />
+            <MobileNav active={active} setActive={handleNav} userRole="student" />
+            <Routes>
+              <Route path="/dashboard" element={<div>Dashboard Route</div>} />
+              <Route path="/mood" element={<div>Mood Route</div>} />
+              <Route path="/chat" element={<div>Chat Route</div>} />
+            </Routes>
+          </>
+        );
+      }
+
+      render(
+        <BrowserRouter>
+          <RouterShell />
+        </BrowserRouter>
+      );
+
+      const sidebarNav = screen.getByRole("navigation", { name: "Primary" });
+      const moodBtn = Array.from(sidebarNav.querySelectorAll("button")).find(
+        (b) => b.getAttribute("aria-label") === "Mood Log"
+      )!;
+      moodBtn.focus();
+      fireEvent.click(moodBtn);
+
+      expect(window.location.pathname).toBe("/mood");
+      expect(screen.getByText("Mood Route")).toBeInTheDocument();
+      expect(pushSpy).toHaveBeenCalledTimes(1);
+      expect(window.history.length).toBe(initialLength + 1);
+      expect(moodBtn).toHaveAttribute("aria-current", "page");
+      expect(moodBtn).toHaveFocus();
+
+      const mobileNav = screen.getByRole("navigation", { name: "Mobile Navigation" });
+      const chatBtn = Array.from(mobileNav.querySelectorAll("button")).find(
+        (b) => b.getAttribute("aria-label") === "MindMate AI"
+      )!;
+      chatBtn.focus();
+      fireEvent.click(chatBtn);
+
+      expect(window.location.pathname).toBe("/chat");
+      expect(screen.getByText("Chat Route")).toBeInTheDocument();
+      expect(pushSpy).toHaveBeenCalledTimes(2);
+      expect(window.history.length).toBe(initialLength + 2);
+      expect(chatBtn).toHaveAttribute("aria-current", "page");
+      expect(chatBtn).toHaveFocus();
     });
   });
 });

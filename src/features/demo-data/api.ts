@@ -3,7 +3,6 @@ import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tansta
 import { supabase } from "../../shared/lib/supabase";
 import { getAuthenticatedSession } from "../../shared/lib/api/sessionHelper";
 import { ApiError, ValidationError } from "../../shared/lib/api/errors";
-import { isDemoModeActive } from "../auth/demoMode";
 
 /** Result of load_demo_data() / clear_demo_data(), and of the presence query. */
 export const DemoCountsSchema = z.object({
@@ -99,13 +98,11 @@ export function invalidateDemoDependents(queryClient: QueryClient): Promise<void
   });
 }
 
-/** Counts of demo rows. Disabled in the offline preview, which never calls the backend. */
+/** Counts of demo rows in the signed-in account. */
 export function useDemoDataCounts() {
-  const previewActive = isDemoModeActive();
   return useQuery({
     queryKey: DEMO_STATUS_KEY,
     queryFn: fetchDemoStatus,
-    enabled: !previewActive,
     retry: false,
     staleTime: 30_000,
   });

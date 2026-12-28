@@ -11,9 +11,7 @@ import {
 import { useTranslation } from "react-i18next";
 import Icon from "../../shared/ui/Icon";
 import { useMoods, type MoodEntry } from "../../shared/lib/api/moods";
-import { isDemoModeActive } from "../auth/demoMode";
 import { computeInsights } from "./computeInsights";
-import { getDemoMoodEntries } from "./demoMoods";
 import type { MoodRange } from "./types";
 import { INSIGHTS_NS } from "./i18n";
 import { DemoBadge, DemoDataNotice } from "../demo-data";
@@ -34,67 +32,29 @@ export default function Insights({ initialMoods, referenceDate }: InsightsProps 
   // Data fetching: Live Supabase hook (read-only)
   const { data: dbMoods, isLoading, error } = useMoods({ limit: 100 });
 
-  const isDemo = isDemoModeActive();
-
   // Reference date: real current date by default, injectable for tests
   const refDate = useMemo(() => referenceDate || new Date(), [referenceDate]);
-
-  // Demo fallback entries generated relative to refDate
-  const demoFallback = useMemo(() => getDemoMoodEntries(refDate), [refDate]);
 
   // Select effective moods
   const effectiveMoods = useMemo<MoodEntry[]>(() => {
     if (initialMoods) {
       return initialMoods;
     }
-    if (isDemo && (!dbMoods || dbMoods.length === 0)) {
-      return demoFallback;
-    }
     return dbMoods ?? [];
-  }, [initialMoods, isDemo, dbMoods, demoFallback]);
+  }, [initialMoods, dbMoods]);
 
   // Compute honest insights purely from data
   const insights = useMemo(() => {
     return computeInsights(effectiveMoods, range, refDate, activeLocale);
   }, [effectiveMoods, range, refDate, activeLocale]);
 
-  const effectiveLoading = !initialMoods && !isDemo && isLoading;
-  const isDemoDataActive = isDemo && (!dbMoods || dbMoods.length === 0) && !initialMoods;
+  const effectiveLoading = !initialMoods && isLoading;
+  const hasDemoRows = useMemo(() => effectiveMoods.some((m) => m.is_demo === true), [effectiveMoods]);
 
   return (
     <div className="page insights-page" style={{ maxWidth: 1040, margin: "0 auto" }}>
-      {/* Demo Mode Notice */}
-      {isDemoDataActive && (
-        <div
-          role="status"
-          data-testid="demo-data-badge"
-          style={{
-            display: "flex",
-            alignItems: "center",
-            gap: 12,
-            padding: "10px 16px",
-            marginBottom: 20,
-            borderRadius: 12,
-            background: "var(--surface, #ffffff)",
-            border: "1px solid var(--border, #e2dacd)",
-            borderLeft: "4px solid var(--primary, #19443c)",
-            color: "var(--ink, #1a2a24)",
-            fontSize: 13,
-            lineHeight: 1.5,
-          }}
-        >
-          <span className="soft-icon mint" style={{ width: 28, height: 28, flexShrink: 0 }}>
-            <Icon name="sparkles" size={15} />
-          </span>
-          <div>
-            <strong>{t("demoBadge", "Demo data")}</strong> ·{" "}
-            {t(
-              "demoNotice",
-              "Viewing sample demonstration check-ins. Real patterns will reflect your logged check-ins."
-            )}
-          </div>
-        </div>
-      )}
+      {/* Notice for backend-labelled demo rows */}
+      {hasDemoRows && <DemoDataNotice />}
 
       {/* Header and Range Filter */}
       <div className="directory-head">
@@ -133,7 +93,7 @@ export default function Insights({ initialMoods, referenceDate }: InsightsProps 
         </div>
       )}
 
-      {error && !isDemo && !initialMoods && (
+      {error && !initialMoods && (
         <div role="alert" style={{ padding: 24, textAlign: "center" }}>
           <p className="muted">
             {t("error", "Unable to load check-ins right now. Please try again later.")}
@@ -295,7 +255,6 @@ export default function Insights({ initialMoods, referenceDate }: InsightsProps 
             </div>
 
             {/* Trend Chart (Recharts) */}
-            {insights.chartData.some((row) => row.isDemo) && <DemoDataNotice />}
             {viewMode === "chart" ? (
               <div
                 style={{ width: "100%", height: 220 }}

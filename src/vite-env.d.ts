@@ -4,7 +4,6 @@ interface ImportMetaEnv {
   readonly VITE_SUPABASE_URL?: string;
   readonly VITE_SUPABASE_ANON_KEY?: string;
   readonly VITE_FUNCTIONS_SLUG?: string;
-  readonly VITE_DEMO_MODE?: string | boolean;
   readonly VITE_SUPABASE_PROJECT_ID?: string;
 }
 

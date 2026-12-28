@@ -1,11 +1,13 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from "vitest";
 import {
+  DEFAULT_ANTHROPIC_MODEL,
   checkOutputGuard,
   classifyRiskLevel,
   classifyRiskLevelDetailed,
   getSafeFallbackReply,
   getSupportResourcesFooter,
+  resolveAnthropicModel,
   streamMindMateCompanion,
   type CompanionMetadata,
 } from "./claude.ts";
@@ -272,5 +274,12 @@ describe("chat pipeline", () => {
       onError,
     });
     expect(onError).toHaveBeenCalledTimes(1);
+  });
+
+  it("resolves Anthropic model from explicit override or ANTHROPIC_MODEL env with default fallback", () => {
+    expect(DEFAULT_ANTHROPIC_MODEL).toBe("claude-opus-5-5");
+    expect(resolveAnthropicModel()).toBe("claude-opus-5-5");
+    expect(resolveAnthropicModel(undefined, (k) => (k === "ANTHROPIC_MODEL" ? " claude-custom " : undefined))).toBe("claude-custom");
+    expect(resolveAnthropicModel("explicit-model", () => "ignored-env")).toBe("explicit-model");
   });
 });

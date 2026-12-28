@@ -12,7 +12,6 @@ import VaultGate from "./VaultGate";
 import { JOURNAL_PROMPT_KEYS, MOOD_KEYS } from "./prompts";
 import { lockVault, useVaultPassphrase } from "./vault";
 import { errorClass, fieldClass, labelClass } from "./ui";
-import { isDemoModeActive } from "../auth/demoMode";
 
 interface JournalProps {
   /** Kept for compatibility with the host app; identity comes from the Supabase session. */
@@ -82,31 +81,6 @@ export default function Journal(_props: JournalProps) {
   );
 }
 
-const DEMO_ENTRIES_DEFAULT: DecryptedJournalEntry[] = [
-  {
-    id: "demo-journal-1",
-    title: "Mid-semester test reflections (Demo Data)",
-    content:
-      "Took a 15-minute walk around campus after the data structures exam. Practiced 4-7-8 breathing when thoughts of perfectionism arose. Feeling more grounded now.",
-    mood: "Calm",
-    prompt: "Write about a small moment of peace you experienced today.",
-    createdAt: new Date().toISOString(),
-    isEncrypted: false,
-  },
-  {
-    id: "demo-journal-2",
-    title: "Hostel evening quiet time (Demo Data)",
-    content:
-      "Listened to the 432Hz singing bowl soundscape in my room. Grateful for a supportive chat with my roommate Kabir over chai.",
-    mood: "Peaceful",
-    prompt: "Who or what helped you feel supported this week, even a little?",
-    createdAt: new Date(Date.now() - 86400000).toISOString(),
-    isEncrypted: false,
-  },
-];
-
-let demoEntriesStore: DecryptedJournalEntry[] = [...DEMO_ENTRIES_DEFAULT];
-
 function JournalWorkspace() {
   const { t } = useTranslation(CONTENT_NS);
   const passphrase = useVaultPassphrase();
@@ -128,13 +102,8 @@ function JournalWorkspace() {
     setLoading(true);
     setLoadFailed(false);
     try {
-      if (isDemoModeActive()) {
-        setEntries([...demoEntriesStore]);
-        setError("");
-      } else {
-        setEntries(await fetchJournals(passphrase));
-        setError("");
-      }
+      setEntries(await fetchJournals(passphrase));
+      setError("");
     } catch (err) {
       const code = (err as { code?: string }).code;
       setLoadFailed(true);
@@ -158,36 +127,18 @@ function JournalWorkspace() {
     setStatus("");
     const risk = detectRisk(content);
     try {
-      if (isDemoModeActive()) {
-        const saved: DecryptedJournalEntry = {
-          id: `demo-entry-${Date.now()}`,
-          title: title.trim() ? `${title.trim()} (Demo Data)` : `${t("journal.defaultTitle")} (Demo Data)`,
-          content,
-          mood: t(`journal.moods.${mood}`),
-          prompt: promptText,
-          createdAt: new Date().toISOString(),
-          isEncrypted: false,
-        };
-        demoEntriesStore = [saved, ...demoEntriesStore];
-        setEntries((prev) => [saved, ...prev]);
-        setTitle("");
-        setContent("");
-        setStatus(t("journal.saved"));
-        setCrisis(risk.level === "high" || risk.level === "imminent");
-      } else {
-        const saved = await saveJournal({
-          title: title.trim() || t("journal.defaultTitle"),
-          content,
-          mood: t(`journal.moods.${mood}`),
-          prompt: promptText,
-          passphrase,
-        });
-        setEntries((prev) => [saved, ...prev]);
-        setTitle("");
-        setContent("");
-        setStatus(t("journal.saved"));
-        setCrisis(risk.level === "high" || risk.level === "imminent");
-      }
+      const saved = await saveJournal({
+        title: title.trim() || t("journal.defaultTitle"),
+        content,
+        mood: t(`journal.moods.${mood}`),
+        prompt: promptText,
+        passphrase,
+      });
+      setEntries((prev) => [saved, ...prev]);
+      setTitle("");
+      setContent("");
+      setStatus(t("journal.saved"));
+      setCrisis(risk.level === "high" || risk.level === "imminent");
     } catch {
       setError(t("journal.saveError"));
     } finally {
@@ -197,15 +148,9 @@ function JournalWorkspace() {
 
   const handleDelete = async (id: string) => {
     try {
-      if (isDemoModeActive()) {
-        demoEntriesStore = demoEntriesStore.filter((j) => j.id !== id);
-        setEntries((prev) => prev.filter((j) => j.id !== id));
-        setStatus(t("journal.deleted"));
-      } else {
-        await deleteJournal(id);
-        setEntries((prev) => prev.filter((j) => j.id !== id));
-        setStatus(t("journal.deleted"));
-      }
+      await deleteJournal(id);
+      setEntries((prev) => prev.filter((j) => j.id !== id));
+      setStatus(t("journal.deleted"));
     } catch {
       setError(t("journal.deleteError"));
     } finally {

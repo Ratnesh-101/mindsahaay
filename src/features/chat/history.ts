@@ -4,7 +4,6 @@
  */
 import { supabase } from "../../shared/lib/supabase";
 import { getAuthenticatedSession } from "../../shared/lib/api/sessionHelper";
-import { isDemoModeActive } from "../auth/demoMode";
 import { getVaultPassphrase } from "../journal/vault";
 import {
   decryptChatMessage,
@@ -34,12 +33,12 @@ export interface SavedMessage {
 }
 
 export function canSaveChats(): boolean {
-  return getVaultPassphrase() !== null && !isDemoModeActive();
+  return getVaultPassphrase() !== null;
 }
 
 function requirePassphrase(): string {
   const passphrase = getVaultPassphrase();
-  if (passphrase === null || isDemoModeActive()) throw new ChatLockedError();
+  if (passphrase === null) throw new ChatLockedError();
   return passphrase;
 }
 
@@ -50,7 +49,6 @@ async function sessionKey(sessionId: string, passphrase: string): Promise<Crypto
 }
 
 export async function listSessions(): Promise<SavedSession[]> {
-  if (isDemoModeActive()) return [];
   await getAuthenticatedSession();
   const { data, error } = await supabase
     .from("chat_sessions")

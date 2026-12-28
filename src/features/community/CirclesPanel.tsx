@@ -7,6 +7,7 @@ import { errorClass, fieldClass, hintClass, labelClass, noticeClass } from "../j
 import HelplineLinks from "../chat/HelplineLinks";
 import Icon from "../../shared/ui/Icon";
 import Modal from "../../shared/ui/Modal";
+import { isAnonymousSession, useOptionalAuth } from "../../app/providers/AuthProvider";
 import {
   REPORT_REASONS,
   fetchCircles,
@@ -27,6 +28,7 @@ type Load = "loading" | "ready" | "error";
 /** Campus Circles: anonymous, AI pre-moderated peer posts with reporting. */
 export default function CirclesPanel() {
   const { t } = useTranslation(CONTENT_NS);
+  const isDemoUser = isAnonymousSession(useOptionalAuth());
   const [circles, setCircles] = useState<Circle[]>([]);
   const [member, setMember] = useState<Set<string>>(new Set());
   const [load, setLoad] = useState<Load>("loading");
@@ -51,6 +53,10 @@ export default function CirclesPanel() {
   }, [refresh]);
 
   const toggleMembership = async (circle: Circle) => {
+    if (isDemoUser) {
+      setMessage(t("community.demoDisabledReason"));
+      return;
+    }
     const isMember = member.has(circle.id);
     try {
       if (isMember) await leaveCircle(circle.id);
@@ -81,6 +87,12 @@ export default function CirclesPanel() {
           <Icon name="shield" size={16} /> {t("community.norms")}
         </button>
       </div>
+
+      {isDemoUser && (
+        <div role="status" data-testid="community-demo-disabled" className={`${noticeClass} mb-4`}>
+          {t("community.demoDisabledReason")}
+        </div>
+      )}
 
       {load === "loading" && (
         <p role="status" className="muted">
@@ -115,6 +127,8 @@ export default function CirclesPanel() {
                 <button
                   type="button"
                   className={isMember ? "outline-btn min-h-11" : "primary-btn min-h-11"}
+                  disabled={isDemoUser}
+                  aria-describedby={isDemoUser ? "community-demo-disabled-hint" : undefined}
                   onClick={() => void toggleMembership(c)}
                 >
                   {isMember ? t("community.leave") : t("community.join")}
@@ -129,12 +143,17 @@ export default function CirclesPanel() {
                   {t("community.members")}
                 </button>
               </div>
+              {isDemoUser && (
+                <p id="community-demo-disabled-hint" className={hintClass}>
+                  {t("community.demoJoinShort")}
+                </p>
+              )}
             </li>
           );
         })}
       </ul>
 
-      {open && <CircleFeed key={open.id} circle={open} isMember={member.has(open.id)} />}
+      {open && <CircleFeed key={open.id} circle={open} isMember={member.has(open.id)} isDemoUser={isDemoUser} />}
 
       {showNorms && <NormsModal onClose={() => setShowNorms(false)} />}
     </div>
@@ -171,7 +190,15 @@ function NormsModal({ onClose }: { onClose: () => void }) {
   );
 }
 
-function CircleFeed({ circle, isMember }: { circle: Circle; isMember: boolean }) {
+function CircleFeed({
+  circle,
+  isMember,
+  isDemoUser = false,
+}: {
+  circle: Circle;
+  isMember: boolean;
+  isDemoUser?: boolean;
+}) {
   const { t } = useTranslation(CONTENT_NS);
   const [posts, setPosts] = useState<Post[]>([]);
   const [load, setLoad] = useState<Load>("loading");
@@ -198,7 +225,9 @@ function CircleFeed({ circle, isMember }: { circle: Circle; isMember: boolean })
         {t("community.postsTitle", { name: circle.name })}
       </h3>
 
-      {isMember ? (
+      {isDemoUser ? (
+        <p className={`${noticeClass} mt-3`}>{t("community.demoPostDisabled")}</p>
+      ) : isMember ? (
         <PostComposer circleId={circle.id} onPosted={() => void refresh()} />
       ) : (
         <p className={`${noticeClass} mt-3`}>{t("community.joinFirst")}</p>
@@ -207,6 +236,12 @@ function CircleFeed({ circle, isMember }: { circle: Circle; isMember: boolean })
       <p role="status" aria-live="polite" className={notice ? `${noticeClass} mt-3` : "sr-only"}>
         {notice}
       </p>
+
+      {isDemoUser && (
+        <div role="status" data-testid="community-demo-disabled" className={`${noticeClass} mb-4`}>
+          {t("community.demoDisabledReason")}
+        </div>
+      )}
 
       {load === "loading" && (
         <p role="status" className="muted mt-3">
@@ -229,7 +264,6 @@ function CircleFeed({ circle, isMember }: { circle: Circle; isMember: boolean })
               {new Date(p.createdAt).toLocaleDateString()}
             </p>
             <p className="mt-2 whitespace-pre-wrap text-sm leading-relaxed">{p.content}</p>
-            {p.likesCount > 0 && <p className={hintClass}>{t("community.likes", { count: p.likesCount })}</p>}
             {reporting === p.id ? (
               <ReportForm
                 postId={p.id}
@@ -243,6 +277,7 @@ function CircleFeed({ circle, isMember }: { circle: Circle; isMember: boolean })
               <button
                 type="button"
                 className="text-btn min-h-6"
+                disabled={isDemoUser}
                 aria-label={t("community.reportAction", { title: p.title })}
                 onClick={() => setReporting(p.id)}
               >

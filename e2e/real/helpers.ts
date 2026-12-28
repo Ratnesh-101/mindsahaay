@@ -64,7 +64,7 @@ async function mailIdsFor(email: string): Promise<string[]> {
 export async function magicLinkLogin(page: Page, email: string): Promise<void> {
   let before = new Set(await mailIdsFor(email));
   await page.goto("/login", { waitUntil: "networkidle" });
-  await page.getByPlaceholder(/aarav/i).fill(email);
+  await page.getByPlaceholder(/name@university/i).fill(email);
 
   const requestLink = async () => {
     const otp = page.waitForResponse((r) => r.url().includes("/auth/v1/otp"), { timeout: 30_000 });
@@ -80,7 +80,7 @@ export async function magicLinkLogin(page: Page, email: string): Promise<void> {
       // A new request replaces the old token, so only mails arriving after it are valid.
       before = new Set(await mailIdsFor(email));
       await page.goto("/login", { waitUntil: "networkidle" });
-      await page.getByPlaceholder(/aarav/i).fill(email);
+      await page.getByPlaceholder(/name@university/i).fill(email);
     }
     await requestLink();
     const deadline = Date.now() + 20_000;

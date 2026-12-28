@@ -24,7 +24,11 @@ for (const theme of ["light", "dark"] as const) {
           const known = KNOWN_VIOLATIONS[`${theme}|${vp.name}|${route}`];
           test.fixme(!!known, `documented axe violation: ${known}`);
           await setTheme(page, theme);
-          await gotoRoute(page, route);
+          const authenticated = route !== "/login";
+          await gotoRoute(page, route, { authenticated });
+          if (authenticated) {
+            expect(page.url()).not.toMatch(/\/login/);
+          }
           const results = await new AxeBuilder({ page }).withTags(TAGS).analyze();
           const blocking = results.violations.filter(
             (v) => v.impact === "serious" || v.impact === "critical",

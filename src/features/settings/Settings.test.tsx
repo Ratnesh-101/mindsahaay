@@ -6,7 +6,6 @@ import Settings from "./Settings";
 import QueryProvider from "../../app/providers/QueryProvider";
 import I18nProvider from "../../app/providers/I18nProvider";
 import * as AuthModule from "../../app/providers/AuthProvider";
-import * as DemoModule from "../auth/demoMode";
 import * as AccountApiModule from "../../shared/lib/api/account";
 import * as SecureStoreModule from "../../shared/lib/storage/secureStore";
 import * as ConsentsApiModule from "../../shared/lib/api/consents";
@@ -22,14 +21,14 @@ describe("Settings & Student Rights", { timeout: 30000 }, () => {
     vi.restoreAllMocks();
     localStorage.clear();
     sessionStorage.clear();
-    vi.spyOn(DemoModule, "isDemoModeActive").mockReturnValue(true);
 
-    const mockUser = { id: "user-1", email: "student@du.ac.in" } as User;
+    const mockUser = { id: "user-1", email: "student@university.ac.in", is_anonymous: false } as User;
     vi.spyOn(AuthModule, "useAuth").mockReturnValue({
       user: mockUser,
       session: { access_token: "tok", refresh_token: "ref", expires_in: 3600, token_type: "bearer", user: mockUser },
-      profile: { id: "user-1", role: "student", alias: "Aarav", locale: "en" },
+      profile: { id: "user-1", role: "student", alias: "Student", locale: "en", is_anonymous: false },
       role: "student",
+      isDemoUser: false,
       loading: false,
       error: null,
       signInWithEmail: vi.fn(),
@@ -37,6 +36,29 @@ describe("Settings & Student Rights", { timeout: 30000 }, () => {
       signOut: mockSignOut,
       refreshProfile: vi.fn(),
     });
+
+    vi.spyOn(ConsentsApiModule, "fetchConsentLedger").mockResolvedValue([]);
+    vi.spyOn(AccountApiModule, "exportStudentData").mockResolvedValue({
+      metadata: {
+        platform: "MindSahaay Student Wellbeing",
+        exportedAt: "2026-11-27T10:10:00Z",
+        regulations: "India DPDP Act 2023 & Mental Healthcare Act 2017",
+        studentId: "user-1",
+      },
+      profile: { id: "user-1", alias: "Student" },
+      consents: [],
+      moods: [],
+      assessments: [],
+      journals: [],
+      safetyPlan: null,
+      appointments: [],
+    });
+    vi.spyOn(AccountApiModule, "deleteStudentAccount").mockResolvedValue({
+      success: true,
+      erasedAt: new Date().toISOString(),
+    });
+    vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:fake-url");
+    vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
   });
 
   function renderSettings() {
@@ -134,8 +156,7 @@ describe("Settings & Student Rights", { timeout: 30000 }, () => {
     expect(localStorage.getItem("mindsahaay-theme")).toBe("dark");
   });
 
-  it("calls deleteStudentAccount API in authenticated non-demo mode", { timeout: 30000 }, async () => {
-    vi.spyOn(DemoModule, "isDemoModeActive").mockReturnValue(false);
+  it("calls deleteStudentAccount API on confirmation", { timeout: 30000 }, async () => {
     const deleteAccountSpy = vi.spyOn(AccountApiModule, "deleteStudentAccount").mockResolvedValue({
       success: true,
       erasedAt: new Date().toISOString(),
@@ -158,7 +179,6 @@ describe("Settings & Student Rights", { timeout: 30000 }, () => {
   });
 
   it("account erasure DISCARDS the offline outbox (erasure must not leave queued data on the device)", async () => {
-    vi.spyOn(DemoModule, "isDemoModeActive").mockReturnValue(false);
     vi.spyOn(AccountApiModule, "deleteStudentAccount").mockResolvedValue({
       success: true,
       erasedAt: new Date().toISOString(),
@@ -175,7 +195,6 @@ describe("Settings & Student Rights", { timeout: 30000 }, () => {
   });
 
   it("if the server-side erasure fails, NOTHING local is wiped and the student is not signed out (so they can retry)", async () => {
-    vi.spyOn(DemoModule, "isDemoModeActive").mockReturnValue(false);
     vi.spyOn(AccountApiModule, "deleteStudentAccount").mockRejectedValue(new Error("offline"));
     const clearAllSpy = vi.spyOn(SecureStoreModule, "clearAllLocalUserData");
     vi.spyOn(window, "alert").mockImplementation(() => {});
@@ -194,7 +213,6 @@ describe("Settings & Student Rights", { timeout: 30000 }, () => {
   });
 
   it("in authenticated real mode: exports real consents from backend ledger", async () => {
-    vi.spyOn(DemoModule, "isDemoModeActive").mockReturnValue(false);
 
     const mockRealConsents: ConsentRecord[] = [
       {
@@ -266,8 +284,6 @@ describe("Settings & Student Rights", { timeout: 30000 }, () => {
   });
 
   it("in authenticated real mode: fails loudly with visible role=alert when consent ledger cannot be loaded and produces no download", async () => {
-    vi.spyOn(DemoModule, "isDemoModeActive").mockReturnValue(false);
-
     vi.spyOn(ConsentsApiModule, "fetchConsentLedger").mockRejectedValue(new Error("Database connection refused"));
     vi.spyOn(AccountApiModule, "exportStudentData").mockResolvedValue({
       metadata: {
@@ -285,7 +301,7 @@ describe("Settings & Student Rights", { timeout: 30000 }, () => {
       appointments: [],
     });
 
-    const createObjectURLSpy = vi.spyOn(URL, "createObjectURL");
+    const createObjectURLSpy = vi.spyOn(URL, "createObjectURL").mockClear();
 
     renderSettings();
 
@@ -302,12 +318,10 @@ describe("Settings & Student Rights", { timeout: 30000 }, () => {
   });
 
   it("in authenticated real mode: fails loudly with visible role=alert when exportStudentData fails and produces no download", async () => {
-    vi.spyOn(DemoModule, "isDemoModeActive").mockReturnValue(false);
-
     vi.spyOn(ConsentsApiModule, "fetchConsentLedger").mockResolvedValue([]);
     vi.spyOn(AccountApiModule, "exportStudentData").mockRejectedValue(new Error("Storage query error"));
 
-    const createObjectURLSpy = vi.spyOn(URL, "createObjectURL");
+    const createObjectURLSpy = vi.spyOn(URL, "createObjectURL").mockClear();
 
     renderSettings();
 
@@ -321,58 +335,7 @@ describe("Settings & Student Rights", { timeout: 30000 }, () => {
     expect(screen.queryByText(/Archive downloaded successfully/i)).not.toBeInTheDocument();
   });
 
-  it("in preview/demo mode: reads nothing from localStorage for data export", async () => {
-    vi.spyOn(DemoModule, "isDemoModeActive").mockReturnValue(true);
-
-    sessionStorage.setItem("mindsahaay_demo_consents", JSON.stringify({ data_processing: true, research: true }));
-    localStorage.setItem("mindsahaay_demo_consents", JSON.stringify({ data_processing: false, forbidden: true }));
-
-    const localStorageKeys: string[] = [];
-    const origGetItem = Storage.prototype.getItem;
-    vi.spyOn(Storage.prototype, "getItem").mockImplementation(function (this: Storage, key: string) {
-      if (this === localStorage) {
-        localStorageKeys.push(key);
-      }
-      return origGetItem.call(this, key);
-    });
-
-    let exportedPayload: Record<string, unknown> | null = null;
-    vi.spyOn(URL, "createObjectURL").mockImplementation((blob: Blob | MediaSource) => {
-      if (blob instanceof Blob) {
-        const reader = new FileReader();
-        reader.onload = () => {
-          exportedPayload = JSON.parse(reader.result as string);
-        };
-        reader.readAsText(blob);
-      }
-      return "blob:fake-url";
-    });
-    vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
-
-    renderSettings();
-
-    // Clear any initial render calls (e.g. theme from localStorage)
-    localStorageKeys.length = 0;
-
-    const exportBtn = screen.getByRole("button", { name: /Export My Data Archive/i });
-    fireEvent.click(exportBtn);
-
-    await waitFor(() => {
-      expect(screen.getByText(/Archive downloaded successfully/i)).toBeInTheDocument();
-    });
-
-    expect(localStorageKeys).not.toContain("mindsahaay_demo_consents");
-    expect(localStorageKeys).not.toContain("mindsahaay_demo_moods");
-    expect(localStorageKeys).not.toContain("mindsahaay_demo_safety_plan");
-
-    await waitFor(() => {
-      expect(exportedPayload).not.toBeNull();
-      expect(exportedPayload?.consents).toEqual({ data_processing: true, research: true });
-    });
-  });
-
   it("in Hindi locale: shows plain, correct Hindi alert on export failure", async () => {
-    vi.spyOn(DemoModule, "isDemoModeActive").mockReturnValue(false);
     vi.spyOn(ConsentsApiModule, "fetchConsentLedger").mockRejectedValue(new Error("Network failure"));
 
     renderSettings();

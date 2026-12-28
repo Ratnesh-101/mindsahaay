@@ -31,7 +31,6 @@ function toStory(v: Voice, author: string): Story {
     campus: v.circleName,
     author,
     fullText: v.content,
-    likes: v.likesCount,
     excerpt: v.content.length > 180 ? `${v.content.slice(0, 177).trimEnd()}...` : v.content,
     readMinutes: Math.max(1, Math.ceil(words / 200)),
   };

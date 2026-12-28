@@ -30,10 +30,10 @@ export function scoreAssessment(
  * PHQ-4: Ultra-brief 4-item screening tool (2 Anxiety + 2 Depression)
  * Range: 0 to 12.
  * Clinical Cutoffs:
- * - 0 to 2: Normal / None-minimal
- * - 3 to 5: Mild
- * - 6 to 8: Moderate
- * - 9 to 12: Severe
+ * - 0 to 2: normal
+ * - 3 to 5: mild
+ * - 6 to 8: moderate
+ * - 9 to 12: severe
  * Subscales:
  * - Anxiety (Items 1 + 2): score >= 3 suggests positive screen for anxiety
  * - Depression (Items 3 + 4): score >= 3 suggests positive screen for depression
@@ -47,15 +47,15 @@ function scorePHQ4(answers: number[]): AssessmentResult {
   const depressionScore = (answers[2] || 0) + (answers[3] || 0);
   const total = answers.reduce((acc, val) => acc + val, 0);
 
-  let severity = "Normal";
+  let severity = "normal";
   if (total >= 9) {
-    severity = "Severe";
+    severity = "severe";
   } else if (total >= 6) {
-    severity = "Moderate";
+    severity = "moderate";
   } else if (total >= 3) {
-    severity = "Mild";
+    severity = "mild";
   } else {
-    severity = "Normal";
+    severity = "normal";
   }
 
   return {
@@ -77,11 +77,11 @@ function scorePHQ4(answers: number[]): AssessmentResult {
  * PHQ-9: 9-item Patient Health Questionnaire for Depression
  * Range: 0 to 27.
  * Clinical Bands:
- * - 0 to 4: Minimal or None
- * - 5 to 9: Mild
- * - 10 to 14: Moderate
- * - 15 to 19: Moderately Severe
- * - 20 to 27: Severe
+ * - 0 to 4: minimal
+ * - 5 to 9: mild
+ * - 10 to 14: moderate
+ * - 15 to 19: moderately severe
+ * - 20 to 27: severe
  * Item 9: "Thoughts that you would be better off dead, or of hurting yourself in some way"
  * SAFETY PROTOCOL: Item 9 non-zero (> 0) ALWAYS flags crisis protocol
  */
@@ -94,17 +94,17 @@ function scorePHQ9(answers: number[]): AssessmentResult {
   const item9Value = answers[8] || 0; // 0-indexed: index 8 is Question 9
   const item9Flag = item9Value > 0;
 
-  let severity = "Minimal or None";
+  let severity = "minimal";
   if (total >= 20) {
-    severity = "Severe";
+    severity = "severe";
   } else if (total >= 15) {
-    severity = "Moderately Severe";
+    severity = "moderately severe";
   } else if (total >= 10) {
-    severity = "Moderate";
+    severity = "moderate";
   } else if (total >= 5) {
-    severity = "Mild";
+    severity = "mild";
   } else {
-    severity = "Minimal or None";
+    severity = "minimal";
   }
 
   const result: AssessmentResult = {
@@ -140,10 +140,10 @@ function scorePHQ9(answers: number[]): AssessmentResult {
  * GAD-7: 7-item Generalized Anxiety Disorder scale
  * Range: 0 to 21.
  * Clinical Bands:
- * - 0 to 4: Minimal anxiety
- * - 5 to 9: Mild anxiety
- * - 10 to 14: Moderate anxiety
- * - 15 to 21: Severe anxiety
+ * - 0 to 4: minimal
+ * - 5 to 9: mild
+ * - 10 to 14: moderate
+ * - 15 to 21: severe
  */
 function scoreGAD7(answers: number[]): AssessmentResult {
   if (answers.length !== 7) {
@@ -152,15 +152,15 @@ function scoreGAD7(answers: number[]): AssessmentResult {
 
   const total = answers.reduce((acc, val) => acc + val, 0);
 
-  let severity = "Minimal anxiety";
+  let severity = "minimal";
   if (total >= 15) {
-    severity = "Severe anxiety";
+    severity = "severe";
   } else if (total >= 10) {
-    severity = "Moderate anxiety";
+    severity = "moderate";
   } else if (total >= 5) {
-    severity = "Mild anxiety";
+    severity = "mild";
   } else {
-    severity = "Minimal anxiety";
+    severity = "minimal";
   }
 
   return {

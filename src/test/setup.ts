@@ -1,6 +1,14 @@
 import "@testing-library/jest-dom/vitest";
-import { afterEach } from "vitest";
+import { afterEach, vi } from "vitest";
 import { cleanup } from "@testing-library/react";
+
+// Provide neutral local defaults in unit tests when .env is absent so MSW-backed Supabase client tests run.
+if (!import.meta.env.VITE_SUPABASE_URL) {
+  vi.stubEnv("VITE_SUPABASE_URL", "https://localhost.supabase.co");
+}
+if (!import.meta.env.VITE_SUPABASE_ANON_KEY) {
+  vi.stubEnv("VITE_SUPABASE_ANON_KEY", "test-anon-key");
+}
 
 afterEach(() => {
   cleanup();

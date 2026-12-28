@@ -37,11 +37,6 @@ vi.mock("../journal/vault", () => ({
   },
 }));
 
-let mockDemoMode = false;
-vi.mock("../auth/demoMode", () => ({
-  isDemoModeActive: () => mockDemoMode,
-}));
-
 vi.mock("./api", async () => {
   const actual = await vi.importActual<typeof import("./api")>("./api");
   return { ...actual, logChatCrisisEvent: vi.fn(async () => true) };
@@ -58,7 +53,6 @@ beforeEach(() => {
   resetFake();
   vi.clearAllMocks();
   currentMockPassphrase = null;
-  mockDemoMode = false;
   mockCanSaveChats.mockReturnValue(false);
   mockListSessions.mockResolvedValue([]);
   mockCreateSession.mockResolvedValue("session-123");
@@ -98,25 +92,6 @@ describe("ChatPersistence: Wave 3 contract", { timeout: 30000 }, () => {
     await user.click(screen.getByRole("button", { name: "Send message" }));
 
     await screen.findByText("I hear you.", {}, { timeout: 10000 });
-    expect(mockCreateSession).not.toHaveBeenCalled();
-    expect(mockSaveMessage).not.toHaveBeenCalled();
-  });
-
-  it("when preview/demo mode: shows demo notice, never saves", async () => {
-    mockDemoMode = true;
-    mockCanSaveChats.mockReturnValue(false);
-    spyFetch(() => sse(["Welcome to demo."]));
-    const user = userEvent.setup();
-
-    render(<Chat studentId="user-1" />);
-
-    expect(screen.getByTestId("chat-demo-banner")).toHaveTextContent("Preview mode: conversations are not saved.");
-    expect(screen.getByTestId("chat-not-saved")).toHaveTextContent("Preview mode: conversations are not saved.");
-
-    await user.type(screen.getByLabelText("Message for MindMate"), "Hello demo");
-    await user.click(screen.getByRole("button", { name: "Send message" }));
-
-    await screen.findByText("Welcome to demo.", {}, { timeout: 10000 });
     expect(mockCreateSession).not.toHaveBeenCalled();
     expect(mockSaveMessage).not.toHaveBeenCalled();
   });

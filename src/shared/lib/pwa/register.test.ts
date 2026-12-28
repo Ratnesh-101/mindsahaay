@@ -31,11 +31,8 @@ describe("shouldRegister", () => {
     expect(shouldRegister()).toBe(false);
   });
 
-  it("is false in a demo build unless the PWA e2e flag is set", () => {
+  it("is true when VITE_PWA_E2E is set even outside production builds", () => {
     fakeServiceWorkerContainer({ controller: false });
-    vi.stubEnv("PROD", true);
-    vi.stubEnv("VITE_DEMO_MODE", "true");
-    expect(shouldRegister()).toBe(false);
     vi.stubEnv("VITE_PWA_E2E", "true");
     expect(shouldRegister()).toBe(true);
   });
@@ -43,7 +40,6 @@ describe("shouldRegister", () => {
   it("is true in a real production build", () => {
     fakeServiceWorkerContainer({ controller: false });
     vi.stubEnv("PROD", true);
-    vi.stubEnv("VITE_DEMO_MODE", "false");
     expect(shouldRegister()).toBe(true);
   });
 });
@@ -68,7 +64,6 @@ describe("registerServiceWorker update flow", () => {
     const waiting = { postMessage: vi.fn() } as unknown as ServiceWorker;
     const { container } = fakeServiceWorkerContainer({ controller: true, waiting });
     vi.stubEnv("PROD", true);
-    vi.stubEnv("VITE_DEMO_MODE", "false");
     const onUpdateAvailable = vi.fn();
     await registerServiceWorker({ onUpdateAvailable });
     expect(container.register).toHaveBeenCalledWith("/sw.js", { scope: "/" });
@@ -81,7 +76,6 @@ describe("registerServiceWorker update flow", () => {
     const waiting = { postMessage: vi.fn() } as unknown as ServiceWorker;
     fakeServiceWorkerContainer({ controller: false, waiting });
     vi.stubEnv("PROD", true);
-    vi.stubEnv("VITE_DEMO_MODE", "false");
     const onUpdateAvailable = vi.fn();
     await registerServiceWorker({ onUpdateAvailable });
     expect(onUpdateAvailable).not.toHaveBeenCalled();
@@ -91,7 +85,6 @@ describe("registerServiceWorker update flow", () => {
     const waiting = { postMessage: vi.fn() } as unknown as ServiceWorker;
     const { emit } = fakeServiceWorkerContainer({ controller: true, waiting });
     vi.stubEnv("PROD", true);
-    vi.stubEnv("VITE_DEMO_MODE", "false");
     const reload = vi.fn();
     vi.stubGlobal("location", { reload });
     const onUpdateAvailable = vi.fn();
@@ -110,7 +103,6 @@ describe("registerServiceWorker update flow", () => {
     const { container } = fakeServiceWorkerContainer({ controller: true });
     container.register.mockRejectedValue(new Error("blocked"));
     vi.stubEnv("PROD", true);
-    vi.stubEnv("VITE_DEMO_MODE", "false");
     expect(await registerServiceWorker()).toBeNull();
   });
 
@@ -140,7 +132,6 @@ describe("registerServiceWorker update flow", () => {
     };
     vi.stubGlobal("navigator", { ...navigator, serviceWorker: container });
     vi.stubEnv("PROD", true);
-    vi.stubEnv("VITE_DEMO_MODE", "false");
 
     const onUpdateAvailable = vi.fn();
     await registerServiceWorker({ onUpdateAvailable });

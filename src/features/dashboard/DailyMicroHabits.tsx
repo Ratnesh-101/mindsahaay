@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from "react";
+import React, { useState, useEffect, useMemo, useRef, useCallback } from "react";
 import { useTranslation } from "react-i18next";
 import Icon from "../../shared/ui/Icon";
 import { useMoods, type MoodEntry } from "../../shared/lib/api/moods";
@@ -7,6 +7,7 @@ import {
   getSecureItem,
   setSecureItem,
 } from "../../shared/lib/storage/secureStore";
+import { useVaultPassphrase } from "../journal/vault";
 import { INSIGHTS_NS } from "../insights/i18n";
 
 export interface DailyMicroHabitsProps {
@@ -19,6 +20,8 @@ export default function DailyMicroHabits({
   mockMoods,
 }: DailyMicroHabitsProps = {}) {
   const { t } = useTranslation(INSIGHTS_NS);
+  const vaultPassphrase = useVaultPassphrase();
+  const vaultLocked = isVaultLocked();
 
   const getTodayKey = () => new Date().toISOString().slice(0, 10);
   const todayKey = getTodayKey();
@@ -59,56 +62,40 @@ export default function DailyMicroHabits({
   // Habits start unticked (never pre-ticked)
   const [completed, setCompleted] = useState<string[]>(() => initialCompleted ?? []);
   const [showCelebration, setShowCelebration] = useState(false);
+  const [saveState, setSaveState] = useState<"idle" | "saving" | "saved" | "failed">("idle");
+  const saveSeqRef = useRef(0);
+  const mountedRef = useRef(true);
+  const celebrationTimerRef = useRef<number | null>(null);
 
-  // Load persisted ticks for today from secureStore (if unlocked) or session state (if locked)
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      if (celebrationTimerRef.current !== null) {
+        window.clearTimeout(celebrationTimerRef.current);
+      }
+    };
+  }, []);
+
+  // Load persisted ticks for today from encrypted secureStore when unlocked.
+  // When locked, habit state remains in memory only and is never stored in plaintext.
   useEffect(() => {
     if (initialCompleted !== undefined) return;
+    if (vaultLocked) return;
 
     let isMounted = true;
 
     async function loadTodayHabits() {
       const storageKey = `habits_${todayKey}`;
-      const sessionKey = `mindsahaay_session_habits_${todayKey}`;
-
-      if (isVaultLocked()) {
-        try {
-          const sessionVal = typeof sessionStorage !== "undefined"
-            ? sessionStorage.getItem(sessionKey)
-            : null;
-          if (sessionVal && isMounted) {
-            const parsed = JSON.parse(sessionVal);
-            if (Array.isArray(parsed)) {
-              setCompleted(parsed);
-              return;
-            }
-          }
-        } catch {
-          // ignore session read errors
-        }
-        return;
-      }
-
-      // Vault is unlocked: read from secure storage
       try {
         const result = await getSecureItem<string[]>(storageKey);
         if (!isMounted) return;
 
         if (result.status === "unlocked" && Array.isArray(result.value)) {
           setCompleted(result.value);
-        } else {
-          // Check session fallback if secure item was empty
-          const sessionVal = typeof sessionStorage !== "undefined"
-            ? sessionStorage.getItem(sessionKey)
-            : null;
-          if (sessionVal) {
-            const parsed = JSON.parse(sessionVal);
-            if (Array.isArray(parsed)) {
-              setCompleted(parsed);
-            }
-          }
         }
       } catch {
-        // Fallback gracefully on read error
+        // Keep current in-memory state on read error
       }
     }
 
@@ -117,7 +104,37 @@ export default function DailyMicroHabits({
     return () => {
       isMounted = false;
     };
-  }, [todayKey, initialCompleted]);
+  }, [todayKey, initialCompleted, vaultLocked, vaultPassphrase]);
+
+  const persistHabits = useCallback(
+    async (next: string[]) => {
+      if (isVaultLocked()) {
+        setSaveState("idle");
+        return;
+      }
+
+      const seq = ++saveSeqRef.current;
+      const storageKey = `habits_${todayKey}`;
+      setSaveState("saving");
+
+      try {
+        const result = await setSecureItem(storageKey, next);
+        if (!mountedRef.current || seq !== saveSeqRef.current) return;
+
+        if (result.status === "ok") {
+          setSaveState("saved");
+        } else if (result.status === "locked") {
+          setSaveState("idle");
+        } else {
+          setSaveState("failed");
+        }
+      } catch {
+        if (!mountedRef.current || seq !== saveSeqRef.current) return;
+        setSaveState("failed");
+      }
+    },
+    [todayKey]
+  );
 
   // Compute non-punitive "days checked in this fortnight" from real data
   const { data: dbMoods } = useMoods({ limit: 100 });
@@ -147,27 +164,19 @@ export default function DailyMicroHabits({
     const next = isNowComplete ? [...completed, id] : completed.filter((i) => i !== id);
     setCompleted(next);
 
-    const storageKey = `habits_${todayKey}`;
-    const sessionKey = `mindsahaay_session_habits_${todayKey}`;
-
-    // Always update session state for immediate resilience during current session
-    try {
-      if (typeof sessionStorage !== "undefined") {
-        sessionStorage.setItem(sessionKey, JSON.stringify(next));
-      }
-    } catch {
-      // sessionStorage unavailable
-    }
-
-    // Persist to secure storage if vault is unlocked
-    if (!isVaultLocked()) {
-      void setSecureItem(storageKey, next);
+    if (isVaultLocked()) {
+      setSaveState("idle");
+    } else {
+      void persistHabits(next);
     }
 
     // Non-punitive milestone celebration
     if (next.length === defaultHabits.length) {
       setShowCelebration(true);
-      setTimeout(() => setShowCelebration(false), 5000);
+      if (celebrationTimerRef.current !== null) {
+        window.clearTimeout(celebrationTimerRef.current);
+      }
+      celebrationTimerRef.current = window.setTimeout(() => setShowCelebration(false), 5000);
     }
   };
 
@@ -248,6 +257,67 @@ export default function DailyMicroHabits({
           />
         </div>
       </div>
+
+      {vaultLocked && (
+        <p
+          role="status"
+          data-testid="habits-locked-notice"
+          className="muted"
+          style={{ fontSize: 12, margin: "8px 0 12px" }}
+        >
+          {t(
+            "habitsLockedNotSaved",
+            "Vault is locked. Habit checkmarks stay in memory only and are not saved."
+          )}
+        </p>
+      )}
+
+      {!vaultLocked && saveState === "failed" && (
+        <div
+          role="alert"
+          data-testid="habits-save-error"
+          style={{
+            fontSize: 12,
+            color: "var(--danger)",
+            fontWeight: 600,
+            margin: "8px 0 12px",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: 8,
+            flexWrap: "wrap",
+          }}
+        >
+          <span>
+            {t(
+              "habitsSaveFailed",
+              "Could not save your habit progress on this device. Changes are kept in memory only."
+            )}
+          </span>
+          <button
+            type="button"
+            className="outline-btn"
+            style={{ fontSize: 12, padding: "4px 10px" }}
+            onClick={() => void persistHabits(completed)}
+          >
+            {t("habitsRetrySave", "Retry save")}
+          </button>
+        </div>
+      )}
+
+      {!vaultLocked && (saveState === "saving" || saveState === "saved") && (
+        <p
+          role="status"
+          aria-live="polite"
+          data-testid="habits-save-status"
+          className={saveState === "saved" ? "saved-label" : "muted"}
+          style={{ fontSize: 12, margin: "6px 0 10px" }}
+        >
+          {saveState === "saving"
+            ? t("habitsSaving", "Saving…")
+            : `✓ ${t("habitsSaved", "Encrypted and saved on this device")}`}
+        </p>
+      )}
 
       {showCelebration && (
         <div className="celebration-banner" aria-live="polite">

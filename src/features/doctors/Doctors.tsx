@@ -5,6 +5,7 @@ import { CONTENT_NS } from "../journal/registerBundle";
 import { errorClass, fieldClass, hintClass, labelClass, noticeClass } from "../journal/ui";
 import Icon from "../../shared/ui/Icon";
 import VideoSessionModal from "../modals/VideoSessionModal";
+import { isAnonymousSession, useOptionalAuth } from "../../app/providers/AuthProvider";
 import {
   bookAppointment,
   cancelAppointment,
@@ -40,6 +41,7 @@ function initials(name: string): string {
 
 export default function Doctors({ onBookSuccess }: DoctorsProps) {
   const { t } = useTranslation(CONTENT_NS);
+  const isDemoUser = isAnonymousSession(useOptionalAuth());
   const [counsellors, setCounsellors] = useState<Counsellor[]>([]);
   const [load, setLoad] = useState<Load>("loading");
   const [filter, setFilter] = useState("All");
@@ -111,10 +113,18 @@ export default function Doctors({ onBookSuccess }: DoctorsProps) {
   const current = counsellors.find((c) => c.id === selectedId) ?? null;
   const chosenSlot = slots.find((s) => s.id === slotId) ?? null;
 
-  const nameFor = (id: string) => counsellors.find((c) => c.id === id)?.name ?? t("doctors.counsellorFallback");
+  const nameFor = (id: string, embeddedName?: string) =>
+    embeddedName ?? counsellors.find((c) => c.id === id)?.name ?? t("doctors.counsellorFallback");
+  const isMessageIntent =
+    typeof window !== "undefined" &&
+    new URLSearchParams(window.location.search).get("intent") === "message";
 
   const book = async () => {
     if (!current || !chosenSlot || booking) return;
+    if (isDemoUser) {
+      setMessage({ kind: "error", text: t("doctors.demoBookDisabled") });
+      return;
+    }
     setBooking(true);
     setMessage(null);
     try {
@@ -134,6 +144,11 @@ export default function Doctors({ onBookSuccess }: DoctorsProps) {
   };
 
   const cancel = async (appt: MyAppointment) => {
+    if (isDemoUser) {
+      setMessage({ kind: "error", text: t("doctors.demoBookDisabled") });
+      setPendingCancel(null);
+      return;
+    }
     try {
       await cancelAppointment(appt);
       setMessage({ kind: "ok", text: t("doctors.cancelled") });
@@ -153,6 +168,16 @@ export default function Doctors({ onBookSuccess }: DoctorsProps) {
 
   return (
     <div className="page doctors-page">
+      {isDemoUser && (
+        <div role="status" data-testid="doctors-demo-disabled" className={`${noticeClass} mb-4`}>
+          {t("doctors.demoBookDisabled")}
+        </div>
+      )}
+      {!isDemoUser && isMessageIntent && (
+        <div role="status" className={`${noticeClass} mb-4`}>
+          {t("doctors.counsellorContactNotice")}
+        </div>
+      )}
       <div className="directory-head">
         <div>
           <h1>{t("doctors.title")}</h1>
@@ -287,6 +312,7 @@ export default function Doctors({ onBookSuccess }: DoctorsProps) {
                   className={`${fieldClass} min-h-20`}
                   maxLength={300}
                   value={notes}
+                  disabled={isDemoUser}
                   onChange={(e) => setNotes(e.target.value)}
                   aria-describedby="booking-notes-hint"
                 />
@@ -302,10 +328,21 @@ export default function Doctors({ onBookSuccess }: DoctorsProps) {
                     {chosenSlot ? `${fmtDay(chosenSlot.startTime)}, ${fmtTime(chosenSlot.startTime)}` : t("doctors.noSlotSelected")}
                   </strong>
                 </div>
-                <button type="button" className="primary-btn min-h-11" onClick={() => void book()} disabled={!chosenSlot || booking}>
+                <button
+                  type="button"
+                  className="primary-btn min-h-11"
+                  onClick={() => void book()}
+                  disabled={isDemoUser || !chosenSlot || booking}
+                  aria-describedby={isDemoUser ? "doctors-demo-reason" : undefined}
+                >
                   <Icon name="calendar" size={17} /> {booking ? t("doctors.booking") : t("doctors.book")}
                 </button>
               </div>
+              {isDemoUser && (
+                <p id="doctors-demo-reason" className={`${hintClass} mt-2`}>
+                  {t("doctors.demoBookDisabledShort")}
+                </p>
+              )}
               <p className={`${hintClass} mt-2`}>{t("doctors.disclaimer")}</p>
             </article>
           )}
@@ -332,7 +369,7 @@ export default function Doctors({ onBookSuccess }: DoctorsProps) {
           {upcoming.length === 0 && !mineError && <p className="muted mt-2">{t("doctors.noAppointments")}</p>}
           <ul className="m-0 mt-2 flex list-none flex-col gap-3 p-0">
             {upcoming.map((a) => {
-              const name = nameFor(a.counsellorId);
+              const name = nameFor(a.counsellorId, a.counsellorName);
               const cancellable = a.status !== "cancelled" && canCancel(a.scheduledAt);
               return (
                 <li key={a.id} className="rounded-xl border border-[var(--line)] p-3">
@@ -345,13 +382,14 @@ export default function Doctors({ onBookSuccess }: DoctorsProps) {
                       <button
                         type="button"
                         className="primary-btn min-h-11"
+                        disabled={isDemoUser}
                         onClick={() => setVideoFor(toHostAppointment(a, name))}
                       >
                         <Icon name="video" size={16} /> {t("doctors.joinVideo")}
                       </button>
                       {pendingCancel === a.id ? (
                         <>
-                          <button type="button" className="outline-btn min-h-11" onClick={() => void cancel(a)}>
+                          <button type="button" className="outline-btn min-h-11" disabled={isDemoUser} onClick={() => void cancel(a)}>
                             {t("doctors.confirmCancel")}
                           </button>
                           <button type="button" className="text-btn min-h-6" onClick={() => setPendingCancel(null)}>
@@ -362,7 +400,7 @@ export default function Doctors({ onBookSuccess }: DoctorsProps) {
                         <button
                           type="button"
                           className="outline-btn min-h-11"
-                          disabled={!cancellable}
+                          disabled={isDemoUser || !cancellable}
                           aria-describedby={cancellable ? undefined : `cancel-hint-${a.id}`}
                           onClick={() => setPendingCancel(a.id)}
                         >

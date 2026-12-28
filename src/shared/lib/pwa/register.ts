@@ -1,6 +1,6 @@
 /**
- * Service worker registration. Registers only in production builds that are not demo builds
- * (VITE_PWA_E2E=true lets the PWA end-to-end build opt in). Never runs in dev or tests.
+ * Service worker registration. Registers only in production builds (or when VITE_PWA_E2E=true).
+ * Never runs in dev or tests.
  */
 
 export type UpdateAvailableHandler = (applyUpdate: () => void) => void;
@@ -11,10 +11,8 @@ interface RegisterOptions {
 
 export function shouldRegister(): boolean {
   if (typeof navigator === "undefined" || !("serviceWorker" in navigator)) return false;
-  if (!import.meta.env.PROD) return false;
-  const demo = String(import.meta.env.VITE_DEMO_MODE) === "true";
-  const e2e = String(import.meta.env.VITE_PWA_E2E) === "true";
-  return !demo || e2e;
+  if (String(import.meta.env.VITE_PWA_E2E) === "true") return true;
+  return Boolean(import.meta.env.PROD);
 }
 
 /** Asks a waiting worker to take over. The page then reloads on controllerchange. */

@@ -44,6 +44,7 @@
       "messageCounsellor": "Message my counsellor",
       "counsellorSent": "Your counsellor has been alerted and will reach out.",
       "counsellorFailed": "We could not alert a counsellor. Please call a helpline above or book a session.",
+      "demoCounsellorDisabled": "Messaging campus counsellors is unavailable in a demo account. Please call Tele-MANAS 14416, KIRAN 1800-599-0019, or 112 above.",
       "continue": "I have read this, continue chatting",
       "paused": "Chat is paused while you look at the support options above.",
       "pinned": "This support card stays visible for the rest of this session."
@@ -52,7 +53,8 @@
     "lockedBanner": "Unlock your vault to save and see past conversations. This conversation is not being saved.",
     "dontSaveToggle": "Don't save this conversation",
     "notSavedThisConvo": "This conversation is not being saved.",
-    "demoNotice": "Preview mode: conversations are not saved.",
+    "demoDisabledBanner": "AI companion chat is disabled in demo accounts. Sign in with a full account to chat with MindMate. Breathing exercises, your safety plan, and 24/7 crisis helplines remain available.",
+    "demoInputDisabled": "AI chat requires a full account",
     "freeTier": {
       "banner": "Demo mode: messages go to Google's free Gemini service, may be read by human reviewers and used to improve Google products. Do not enter real or identifying information.",
       "gate": "Before you chat: this demo sends your messages to a free Google service. Please type only made-up or test messages, nothing real or identifying. Crisis helplines still work: Tele-MANAS 14416, KIRAN 1800-599-0019, Emergency 112.",

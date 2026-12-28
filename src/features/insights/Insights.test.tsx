@@ -4,7 +4,6 @@ import { render, screen, fireEvent } from "@testing-library/react";
 import Insights from "./Insights";
 import QueryProvider from "../../app/providers/QueryProvider";
 import I18nProvider from "../../app/providers/I18nProvider";
-import * as DemoModule from "../auth/demoMode";
 import type { MoodEntry } from "../../shared/lib/api/moods";
 
 describe("Insights Component - Honesty and Accessibility", () => {
@@ -15,7 +14,6 @@ describe("Insights Component - Honesty and Accessibility", () => {
     vi.restoreAllMocks();
     localStorage.clear();
     sessionStorage.clear();
-    vi.spyOn(DemoModule, "isDemoModeActive").mockReturnValue(false);
 
     // Mock ResizeObserver for Recharts in JSDOM
     global.ResizeObserver = class ResizeObserver {
@@ -251,15 +249,14 @@ describe("Insights Component - Honesty and Accessibility", () => {
     expect(screen.getByText("8 / 10")).toBeInTheDocument();
   });
 
-  it("renders labeled demo data notice when demo mode is active", () => {
-    vi.spyOn(DemoModule, "isDemoModeActive").mockReturnValue(true);
+  it("renders labeled demo notice when backend mood entries have is_demo=true", () => {
+    const backendDemoMoods: MoodEntry[] = [
+      { id: "d1", mood: "Good", score: 8, tags: ["Calm"], is_demo: true, created_at: new Date(refDate.getTime() - 1 * DAY_MS).toISOString() },
+    ];
 
-    renderInsights(); // No initialMoods, triggers demo fallback
+    renderInsights({ initialMoods: backendDemoMoods });
 
-    expect(screen.getByTestId("demo-data-badge")).toBeInTheDocument();
-    expect(screen.getByText(/Demo data/i)).toBeInTheDocument();
-    expect(
-      screen.getByText(/Viewing sample demonstration check-ins/i)
-    ).toBeInTheDocument();
+    expect(screen.getByTestId("demo-notice")).toBeInTheDocument();
+    expect(screen.getByText(/Includes demo data/i)).toBeInTheDocument();
   });
 });

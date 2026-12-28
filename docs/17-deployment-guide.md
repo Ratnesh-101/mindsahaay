@@ -182,7 +182,18 @@ VITE_SUPABASE_ANON_KEY=<anon key>
 VITE_FUNCTIONS_SLUG=server
 ```
 
-Add `http://localhost:5173` (or `8443`) and your Vercel URL to Supabase Auth, URL Configuration (redirect URLs) so magic links return to the app. `supabase/config.toml` lists redirects for local use only. Google sign-in additionally needs a Google OAuth client configured in Supabase Auth. TODO: untested.
+Add `http://localhost:5173` (or `8443`), `http://localhost:5180`, `http://127.0.0.1:5180`, and your Vercel URL to Supabase Auth -> URL Configuration -> Redirect URLs so magic links and Google OAuth redirects return to the app. `supabase/config.toml` applies to local CLI stacks only.
+
+### 7.1 Hosted Google Sign-In & Anonymous Demo Setup
+
+Every Google OAuth user and email user receives `role = 'student'` and `institution_id = NULL` automatically via `public.handle_new_user()` (hardened in migration `0011_security_and_anonymous_demo.sql`). Staff roles (`counsellor`, `moderator`, `institution_admin`, `super_admin`) must be provisioned administratively via `service_role` / SQL, never signup metadata.
+
+For a **hosted** Supabase project:
+1. In **Google Cloud Console -> APIs & Services -> Credentials -> Create Credentials -> OAuth client ID** (Application type: **Web application**), add your hosted Supabase callback URL to **Authorized redirect URIs**:
+   - `https://<project-ref>.supabase.co/auth/v1/callback`
+2. In **Supabase Dashboard -> Authentication -> Providers -> Google**, enable **Google** and paste your **Client ID** and **Client Secret**.
+3. In **Supabase Dashboard -> Authentication -> URL Configuration**, verify **Site URL** and add your frontend origins (`https://<your-domain>/**`, plus dev origins if testing against staging) to **Redirect URLs**.
+4. In **Supabase Dashboard -> Authentication -> Settings**, enable **Allow anonymous sign-ins** if using Supabase-backed one-click Demo accounts, and keep the anonymous sign-in rate limit low (anonymous sessions are locked down by migration `0011` and Edge route middleware so they can only read public content and write their own private records).
 
 ## 8. Deploy the frontend on Vercel
 
@@ -245,15 +256,27 @@ Choose Demo Mode on the sign-in page, or set `VITE_DEMO_MODE=true`.
 
 Requirements: Docker Desktop running, Supabase CLI (3.2.0 was used).
 
-1. Start the stack and load the schema and seed data:
+1. Configure Google OAuth and Edge env vars in `supabase/.env` (git-ignored) and/or your shell before starting Supabase. `supabase/config.toml` enables `[auth.external.google]` referencing `env(SUPABASE_AUTH_EXTERNAL_GOOGLE_CLIENT_ID)` and `env(SUPABASE_AUTH_EXTERNAL_GOOGLE_SECRET)` (plus `[auth] enable_anonymous_sign_ins = true` and `[auth.rate_limit] anonymous_users = 10`). **Supabase CLI fails `supabase start` if those two Google env variables are unset while Google auth is enabled** (for local testing without real Google login, export non-empty placeholder values):
+
+   - In **Google Cloud Console -> Credentials -> OAuth 2.0 Client ID (Web application)**, add `http://127.0.0.1:54321/auth/v1/callback` to **Authorized redirect URIs**.
+   - Put server secrets in `supabase/.env` (git-ignored; see `.env.example` for variable names):
+
+```ini
+SUPABASE_AUTH_EXTERNAL_GOOGLE_CLIENT_ID=<your-google-oauth-client-id>
+SUPABASE_AUTH_EXTERNAL_GOOGLE_SECRET=<your-google-oauth-client-secret>
+ALLOWED_ORIGINS=http://localhost:8443,http://localhost:5173,http://localhost:5180,http://127.0.0.1:5180
+# Add ANTHROPIC_API_KEY and DAILY_API_KEY only if exercising AI chat or video token routes
+```
+
+2. Export `SUPABASE_AUTH_EXTERNAL_GOOGLE_CLIENT_ID` and `SUPABASE_AUTH_EXTERNAL_GOOGLE_SECRET` in your shell (or pass `--env-file supabase/.env` if supported by your CLI version) and start the local stack:
 
 ```powershell
-supabase start        # starts Postgres, Auth, the local mail catcher and the edge runtime
-supabase db reset     # applies migrations 0001 to 0008 and supabase/seed.sql
+supabase start        # starts Postgres, Auth (email + anonymous + Google), mail catcher, Edge runtime
+supabase db reset     # applies migrations 0001 to 0011 and supabase/seed.sql
 supabase status       # prints the API URL (http://127.0.0.1:54321) and the anon key
 ```
 
-2. Serve the edge function with an env file. Create `supabase/.env` (git-ignored) with `ALLOWED_ORIGINS=http://localhost:8443,http://localhost:5173`, and add `ANTHROPIC_API_KEY` and `DAILY_API_KEY` only if you have them (without them the chat and video routes cannot be used):
+3. Serve the edge function with `supabase/.env`:
 
 ```powershell
 supabase functions serve --env-file supabase/.env
@@ -261,7 +284,7 @@ supabase functions serve --env-file supabase/.env
 
 The function is declared in `supabase/config.toml` as `[functions.server]` with `entrypoint = "./functions/server/index.tsx"` (the CLI does not auto-discover `index.tsx`) and `verify_jwt = true`. It is served at `http://127.0.0.1:54321/functions/v1/server`.
 
-3. Create `.env.local` in the project root:
+4. Create `.env.local` in the project root:
 
 ```
 VITE_SUPABASE_URL=http://127.0.0.1:54321
@@ -269,11 +292,11 @@ VITE_SUPABASE_ANON_KEY=<anon key from supabase status>
 VITE_FUNCTIONS_SLUG=server
 ```
 
-4. Run the app with `pnpm dev`.
+5. Run the app with `pnpm dev`.
 
-5. Sign in with a magic link. Local Auth sends no real email: open the local mail catcher at **http://127.0.0.1:54324**, open the message and follow the link. It lands on `/dashboard`. Make sure the dev server origin (`http://localhost:8443` or `5173`) is in the redirect list in `supabase/config.toml` (`additional_redirect_urls`), otherwise the link is rejected.
+6. Sign in with Google, one-click anonymous Demo (`enable_anonymous_sign_ins = true`), or magic link. Local Auth sends no real email: open the local mail catcher at **http://127.0.0.1:54324**, open the message and follow the link. Make sure the dev server origin (`http://localhost:5173`, `http://localhost:5180`, `http://127.0.0.1:5180`, or `http://localhost:8443`) is in `additional_redirect_urls` in `supabase/config.toml`.
 
-6. Database tests: `supabase test db` (14 files, 146 tests, all passing on 2026-11-20). Stop the stack with `supabase stop`.
+7. Database tests: `supabase test db` runs all pgTAP files in `supabase/tests/`. Stop the stack with `supabase stop`.
 
 If you edit `src/domain/risk/lexicon.ts`, run `pnpm sync:lexicon` (or `node scripts/sync-lexicon.mjs`) to regenerate the server copy `supabase/functions/_shared/lexicon.generated.ts`. A test fails when the hash is stale.
 

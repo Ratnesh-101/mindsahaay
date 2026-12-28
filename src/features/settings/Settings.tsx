@@ -4,9 +4,8 @@ import { useTranslation } from "react-i18next";
 import Icon from "../../shared/ui/Icon";
 import Modal from "../../shared/ui/Modal";
 import { exportStudentData, deleteStudentAccount } from "../../shared/lib/api/account";
-import { useAuth } from "../../app/providers/AuthProvider";
-import { isDemoModeActive, getDemoProfile } from "../auth/demoMode";
-import { clearAllLocalUserData, getSecureItemSync } from "../../shared/lib/storage/secureStore";
+import { isAnonymousSession, useAuth } from "../../app/providers/AuthProvider";
+import { clearAllLocalUserData } from "../../shared/lib/storage/secureStore";
 import { fetchConsentLedger } from "../../shared/lib/api/consents";
 import { CONTENT_NS } from "../journal/registerBundle";
 import { DemoDataPanel } from "../demo-data";
@@ -15,11 +14,12 @@ import "./i18n";
 export default function Settings() {
   const { i18n } = useTranslation();
   const { t: tc } = useTranslation(CONTENT_NS);
-  const { user, profile, signOut } = useAuth();
+  const auth = useAuth();
+  const { user, profile, signOut } = auth;
   const navigate = useNavigate();
 
-  const isDemo = isDemoModeActive();
-  const currentProfile = isDemo ? getDemoProfile() : profile;
+  const isDemoUser = isAnonymousSession(auth);
+  const currentProfile = profile;
 
   // Language state
   const currentLang = i18n.language || "en";
@@ -56,59 +56,14 @@ export default function Settings() {
     setExportSuccess(false);
     setExportError(null);
     try {
-      let exportData: Record<string, unknown>;
-      if (!isDemo) {
-        const [realConsents, studentData] = await Promise.all([
-          fetchConsentLedger(),
-          exportStudentData(),
-        ]);
-        exportData = {
-          ...studentData,
-          consents: realConsents,
-        };
-      } else {
-        exportData = {
-          metadata: {
-            platform: "MindSahaay Student Wellbeing (Demo Mode)",
-            exportedAt: new Date().toISOString(),
-            regulations: "India DPDP Act 2023 & Mental Healthcare Act 2017",
-            studentId: currentProfile?.id || "demo-student-id",
-          },
-          profile: currentProfile,
-          consents: (() => {
-            try {
-              const raw = sessionStorage.getItem("mindsahaay_demo_consents");
-              return raw ? JSON.parse(raw) : {};
-            } catch {
-              return {};
-            }
-          })(),
-          moods: (() => {
-            const res = getSecureItemSync<unknown[]>("demo_moods");
-            if (res.status === "unlocked" && res.value) return res.value;
-            try {
-              return JSON.parse(sessionStorage.getItem("mindsahaay_demo_moods") || "[]");
-            } catch {
-              return [];
-            }
-          })(),
-          safetyPlan: (() => {
-            const res = getSecureItemSync<unknown>("demo_safety_plan");
-            if (res.status === "unlocked" && res.value) return res.value;
-            try {
-              return JSON.parse(sessionStorage.getItem("mindsahaay_demo_safety_plan") || "{}");
-            } catch {
-              return {};
-            }
-          })(),
-          journals: [
-            {
-              note: "Exported as ciphertext only",
-              ciphertext: "U2FsdGVkX19DemoEncryptedCiphertextOnly==",
-            },
-          ],
-        };
-      }
+      const [realConsents, studentData] = await Promise.all([
+        fetchConsentLedger(),
+        exportStudentData(),
+      ]);
+      const exportData: Record<string, unknown> = {
+        ...studentData,
+        consents: realConsents,
+      };
 
       // Explicit note that journals are exported as ciphertext only
       exportData.journal_encryption_notice =
@@ -137,18 +92,18 @@ export default function Settings() {
   const [showDeleteModal, setShowDeleteModal] = useState(false);
   const [typedConfirmation, setTypedConfirmation] = useState("");
   const [erasing, setErasing] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
 
   const handleDeleteAccount = async () => {
     if (typedConfirmation.trim().toUpperCase() !== "DELETE") {
       return;
     }
     setErasing(true);
+    setDeleteError(null);
     try {
-      // 1. Delete the account on the server FIRST. If this fails (for example the student is
-      //    offline) nothing local has been wiped yet, so the student can simply retry.
-      if (!isDemo) {
-        await deleteStudentAccount();
-      }
+      // 1. Delete the account on the server FIRST (including auth.users). If this fails,
+      //    nothing local is wiped so the student keeps their data/outbox and can retry.
+      await deleteStudentAccount();
 
       // 2. Then the central local cleanup. Erasure means erasure: also DISCARD any encrypted
       //    entries still waiting in the offline outbox (a normal logout keeps them for up to 7
@@ -161,8 +116,11 @@ export default function Settings() {
       // 6. Close modal & redirect to goodbye screen
       setShowDeleteModal(false);
       navigate("/goodbye", { replace: true });
-    } catch {
-      alert("Failed to erase account. Please retry.");
+    } catch (err) {
+      const message =
+        err instanceof Error && err.message ? err.message : "Failed to erase account. Please retry.";
+      setDeleteError(message);
+      alert(message);
       setErasing(false);
     }
   };
@@ -186,9 +144,9 @@ export default function Settings() {
             {currentProfile?.alias?.slice(0, 2).toUpperCase() || "ST"}
           </div>
           <div>
-            <h2 style={{ fontSize: 18, margin: 0 }}>{currentProfile?.alias || "Student"}</h2>
+            <h2 style={{ fontSize: 18, margin: 0 }}>{isDemoUser ? "Demo User" : currentProfile?.alias || "Student"}</h2>
             <p className="muted" style={{ fontSize: 13, marginTop: 2 }}>
-              Role: <strong>{currentProfile?.role || "student"}</strong> · {user?.email || "Anonymous Local Session"}
+              Role: <strong>{currentProfile?.role || "student"}</strong> · {user?.email || (isDemoUser ? "Anonymous Demo Session" : "Account Session")}
             </p>
           </div>
         </div>
@@ -313,8 +271,8 @@ export default function Settings() {
         </p>
       </section>
 
-      {/* 4b. Demo data (sample rows; only ever created by the button) */}
-      <DemoDataPanel variant="card" />
+      {/* 4b. Demo data controls (only shown for anonymous demo accounts) */}
+      {isDemoUser && <DemoDataPanel variant="card" />}
 
       {/* 5. Right to Erasure (Delete Account) */}
       <section className="panel" style={{ border: "1px solid var(--danger)", background: "color-mix(in oklch, var(--danger) 4%, var(--white))" }}>
@@ -329,7 +287,10 @@ export default function Settings() {
             type="button"
             className="primary-btn"
             style={{ background: "#c9222b", borderColor: "#c9222b", color: "#ffffff" }}
-            onClick={() => setShowDeleteModal(true)}
+            onClick={() => {
+              setDeleteError(null);
+              setShowDeleteModal(true);
+            }}
           >
             <Icon name="trash" size={16} /> Permanently Erase All Data
           </button>
@@ -341,7 +302,13 @@ export default function Settings() {
 
       {/* Typed Confirmation Modal for Erasure */}
       {showDeleteModal && (
-        <Modal onClose={() => setShowDeleteModal(false)} ariaLabel="Confirm Permanent Account Erasure">
+        <Modal
+          onClose={() => {
+            setDeleteError(null);
+            setShowDeleteModal(false);
+          }}
+          ariaLabel="Confirm Permanent Account Erasure"
+        >
           <div className="modal-head">
             <div>
               <span className="eyebrow" style={{ color: "var(--danger)" }}>IRREVOCABLE ACTION</span>
@@ -375,6 +342,16 @@ export default function Settings() {
             autoComplete="off"
           />
 
+          {deleteError && (
+            <p
+              role="alert"
+              data-testid="delete-error-alert"
+              style={{ color: "var(--danger)", fontWeight: 600, fontSize: 13, marginBottom: 12 }}
+            >
+              {deleteError}
+            </p>
+          )}
+
           <div style={{ display: "flex", gap: 12 }}>
             <button
               type="button"
@@ -393,7 +370,10 @@ export default function Settings() {
             <button
               type="button"
               className="outline-btn full"
-              onClick={() => setShowDeleteModal(false)}
+              onClick={() => {
+                setDeleteError(null);
+                setShowDeleteModal(false);
+              }}
             >
               Cancel
             </button>

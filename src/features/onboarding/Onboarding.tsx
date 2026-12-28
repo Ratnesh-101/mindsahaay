@@ -4,7 +4,6 @@ import { useTranslation } from "react-i18next";
 import Icon from "../../shared/ui/Icon";
 import { grantConsent, DEFAULT_POLICY_VERSION, type ConsentPurpose } from "../../shared/lib/api/consents";
 import { updateStudentAlias } from "../../shared/lib/api/account";
-import { isDemoModeActive } from "../auth/demoMode";
 import "../consent/i18n";
 import { CONTENT_NS } from "../journal/registerBundle";
 
@@ -66,37 +65,32 @@ export default function Onboarding() {
     setErrorMessage(null);
 
     try {
-      if (!isDemoModeActive()) {
-        // Record each granular consent in the append-only ledger. Each write must be confirmed: if one
-        // fails, stop, say so, and keep the student here so they can retry. Nothing is claimed as saved.
-        const activePurposes: ConsentPurpose[] = (
-          Object.keys(consents) as (keyof typeof consents)[]
-        ).filter((k) => consents[k]) as ConsentPurpose[];
+      // Record each granular consent in the append-only ledger. Each write must be confirmed: if one
+      // fails, stop, say so, and keep the student here so they can retry. Nothing is claimed as saved.
+      const activePurposes: ConsentPurpose[] = (
+        Object.keys(consents) as (keyof typeof consents)[]
+      ).filter((k) => consents[k]) as ConsentPurpose[];
 
-        for (const purpose of activePurposes) {
-          if (grantedRef.current.has(purpose)) continue;
-          try {
-            await grantConsent(purpose, DEFAULT_POLICY_VERSION);
-            grantedRef.current.add(purpose);
-          } catch {
-            setErrorMessage(tc("onboardingSave.saveError"));
-            return;
-          }
+      for (const purpose of activePurposes) {
+        if (grantedRef.current.has(purpose)) continue;
+        try {
+          await grantConsent(purpose, DEFAULT_POLICY_VERSION);
+          grantedRef.current.add(purpose);
+        } catch {
+          setErrorMessage(tc("onboardingSave.saveError"));
+          return;
         }
+      }
 
-        const wantedAlias = alias.trim();
-        if (aliasSavedRef.current !== wantedAlias) {
-          try {
-            await updateStudentAlias(wantedAlias);
-            aliasSavedRef.current = wantedAlias;
-          } catch {
-            setErrorMessage(tc("onboardingSave.aliasError"));
-            return;
-          }
+      const wantedAlias = alias.trim();
+      if (aliasSavedRef.current !== wantedAlias) {
+        try {
+          await updateStudentAlias(wantedAlias);
+          aliasSavedRef.current = wantedAlias;
+        } catch {
+          setErrorMessage(tc("onboardingSave.aliasError"));
+          return;
         }
-      } else {
-        localStorage.setItem("mindsahaay_demo_consents", JSON.stringify(consents));
-        localStorage.setItem("mindsahaay_demo_alias", alias);
       }
 
       localStorage.setItem("mindsahaay_onboarding_completed", "true");
